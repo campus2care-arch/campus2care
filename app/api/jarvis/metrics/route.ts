@@ -184,9 +184,9 @@ function isOpenTask(page: NotionPage): boolean {
 }
 
 // Cleared for the official assignment: non-leadership rows on the v1.6 roster
-// whose Status is "Approved as training complete". Phase still comes from the
-// Research Status database when that source is configured and shared; a missing
-// source does not fail the rest of the HQ banner.
+// whose Status is "Approved as training complete" or "Needs supervisor review".
+// Phase still comes from the Research Status database when that source is
+// configured and shared; a missing source does not fail the rest of the HQ banner.
 async function researchProgress(teamPages: NotionPage[]) {
   let phase = "unset";
   const statusId = researchStatusId();

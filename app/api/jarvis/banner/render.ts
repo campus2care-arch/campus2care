@@ -38,8 +38,8 @@ function applyScopePresentation(html: string, scope: JarvisScope): string {
   }
   if (scope.campus && wantsMetric(scope, "research")) {
     next = next.replace(
-      'id="research-detail">Finished the training assignment',
-      `id="research-detail">${campusDisplayName(scope.campus)} · finished the training assignment`,
+      'id="research-detail">Submitted or approved on the training assignment',
+      `id="research-detail">${campusDisplayName(scope.campus)} · submitted or approved`,
     );
   }
   return next;

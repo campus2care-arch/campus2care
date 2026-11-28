@@ -129,7 +129,7 @@ function researchRow(value: unknown): value is ResearchMetrics {
   const confirmed = row.confirmed as number;
   const pending = row.pending as number;
   const total = row.total as number;
-  return completed === checked
+  return completed === submitted + checked
     && notStarted + inProgress + submitted + checked === total
     && confirmed + pending <= total;
 }

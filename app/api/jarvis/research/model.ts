@@ -227,7 +227,7 @@ export function assignmentMetrics(pages: NotionPage[], phase: string) {
   const snapshot = summarizeAssignments(pages);
   return {
     phase,
-    completed: snapshot.checked,
+    completed: snapshot.submitted + snapshot.checked,
     total: snapshot.total,
     inProgress: snapshot.inProgress,
     confirmed: snapshot.confirmed,

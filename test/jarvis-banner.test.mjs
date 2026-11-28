@@ -84,7 +84,7 @@ test("the plain banner URL still shows combined HQ counts", () => {
   assert.match(html, /Cleared volunteers/);
   assert.match(html, /Tasks due/);
   assert.match(html, /Cleared for official assignment/);
-  assert.match(html, /Finished the training assignment/);
+  assert.match(html, /Submitted or approved on the training assignment/);
   assert.match(html, /data-metric="totalVolunteers">10/);
   assert.match(html, /data-metric="clearedVolunteers">3/);
   assert.match(html, /data-metric="dueTasks">4/);
@@ -164,7 +164,7 @@ test("campus scope keeps the official-assignment badge and limits it to that cam
   assert.match(html, /data-metric-card="research"/);
   assert.match(html, /Cleared for official assignment/);
   assert.match(html, /data-metric="researchCompleted">2/);
-  assert.match(html, /Boston College · finished the training assignment/);
+  assert.match(html, /Boston College · submitted or approved/);
   assert.match(html, /Boston College cleared for official assignment/);
   assert.equal(html.includes("Total volunteers"), false);
   assert.equal(html.includes("Cleared volunteers"), false);
@@ -276,7 +276,8 @@ test("the banner route scopes official-assignment clearance to Boston College", 
       results = [
         { properties: { Assignment: titled("A1 · Jinny"), Status: select("Approved as training complete"), "Roster Status": select("Accepted"), "Owner Email": email("jjlee4jc@bu.edu") } },
         { properties: { Assignment: titled("A1 · Ryan"), Status: select("Approved as training complete"), "Roster Status": select("Pending written acceptance"), "Owner Email": email("ryan.daves@campus2care.org"), "Portal Email": email("davesr@bc.edu") } },
-        { properties: { Assignment: titled("A1 · Sam"), Status: select("In preparation"), "Roster Status": select("Accepted"), "Owner Email": email("sam@gmail.com") } },
+        { properties: { Assignment: titled("A1 · Sam"), Status: select("Needs supervisor review"), "Roster Status": select("Accepted"), "Owner Email": email("sam@gmail.com") } },
+        { properties: { Assignment: titled("A1 · Brian"), Status: select("In preparation"), "Roster Status": select("Accepted"), "Portal Email": email("brian@bc.edu") } },
       ];
     }
     return Response.json({ results, has_more: false });
@@ -290,15 +291,15 @@ test("the banner route scopes official-assignment clearance to Boston College", 
       "c1ebdb3e-649c-4c5a-9ed2-e1099ac673ce",
     ]);
     assert.match(html, /Cleared for official assignment/);
-    assert.match(html, /data-metric="researchCompleted">1/);
-    assert.match(html, /Boston College · finished the training assignment/);
+    assert.match(html, /data-metric="researchCompleted">2/);
+    assert.match(html, /Boston College · submitted or approved/);
     assert.equal(html.includes("Total volunteers"), false);
     assert.equal(html.includes("Tasks due"), false);
     assert.match(html, /--red:#e30613/);
     const initial = jsonBlock(html, "initial-metrics");
     assert.equal(initial.campus, "BC");
-    assert.equal(initial.research.completed, 1);
-    assert.equal(initial.research.total, 2);
+    assert.equal(initial.research.completed, 2);
+    assert.equal(initial.research.total, 3);
     assert.equal("totalVolunteers" in initial, false);
   } finally {
     globalThis.fetch = oldFetch;

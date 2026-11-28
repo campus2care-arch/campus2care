@@ -140,7 +140,7 @@ test("assignment statuses map onto not started, in progress, submitted, and chec
   assert.equal(json.research.inProgress, 2);
   assert.equal(json.research.submitted, 1);
   assert.equal(json.research.checked, 1);
-  assert.equal(json.research.completed, 1);
+  assert.equal(json.research.completed, 2);
   assert.equal(json.research.confirmed, 3);
   assert.equal(json.research.pending, 1);
 });
@@ -271,6 +271,7 @@ test("official-assignment clearance counts training-complete rows and follows ca
     assignmentRow({ title: "A1 · Charlotte", cardId: "A1-Charlotte", status: "Approved as training complete", rosterStatus: "Accepted", owner: "Charlotte", checker: "Sophie", emailAddress: "csnyc04@gmail.com" }),
     assignmentRow({ title: "A1 · Sam", cardId: "A1-Sam", status: "Approved as training complete", rosterStatus: "Accepted", owner: "Sam", checker: "Ryan", emailAddress: "sam@gmail.com" }),
     assignmentRow({ title: "A1 · Ada", cardId: "A1-Ada", status: "Needs supervisor review", rosterStatus: "Accepted", owner: "Ada", checker: "Brian", emailAddress: "ada@bu.edu" }),
+    assignmentRow({ title: "A1 · Casey", cardId: "A1-Casey", status: "Needs supervisor review", rosterStatus: "Accepted", owner: "Casey", checker: "Ryan", emailAddress: "casey@gmail.com", portalEmail: "casey@bc.edu" }),
     assignmentRow({ title: "A1 · Pat", cardId: "A1-Pat", status: "Approved as training complete", rosterStatus: "Accepted", owner: "Pat", checker: "Ada", emailAddress: "pat@bu.edu", portalEmail: "pat@bc.edu" }),
     assignmentRow({ title: "Leadership | gate", cardId: "LEAD", status: "Approved as training complete", rosterStatus: "Leadership", owner: "Andrew", checker: "None", emailAddress: "lead@bu.edu" }),
   ];
@@ -282,16 +283,16 @@ test("official-assignment clearance counts training-complete rows and follows ca
     { properties: { Volunteer: titled("Sam BC"), Email: email("sam@gmail.com"), "Alternate Email": email("unused@bc.edu") } },
   ];
   const all = await check([], rows, bu, bc);
-  assert.equal(all.json.research.completed, 5);
+  assert.equal(all.json.research.completed, 7);
   assert.equal(all.json.research.checked, 5);
-  assert.equal(all.json.research.submitted, 1);
+  assert.equal(all.json.research.submitted, 2);
 
   const bcOnly = await check([], rows, bu, bc, "https://www.campus2care.org/api/jarvis/metrics?campus=BC&metrics=research");
   assert.equal(bcOnly.response.status, 200);
   assert.equal(bcOnly.json.campus, "BC");
   assert.deepEqual(bcOnly.json.metrics, ["research"]);
-  assert.equal(bcOnly.json.research.completed, 2);
-  assert.equal(bcOnly.json.research.total, 2);
+  assert.equal(bcOnly.json.research.completed, 3);
+  assert.equal(bcOnly.json.research.total, 3);
   assert.equal("dueTasks" in bcOnly.json, false);
   assert.equal("totalVolunteers" in bcOnly.json, false);
   assert.deepEqual(bcOnly.queried, [
@@ -300,7 +301,7 @@ test("official-assignment clearance counts training-complete rows and follows ca
   ]);
 
   const buOnly = await check([], rows, bu, bc, "https://www.campus2care.org/api/jarvis/metrics?campus=BU&metrics=research");
-  assert.equal(buOnly.json.research.completed, 2);
+  assert.equal(buOnly.json.research.completed, 3);
   assert.equal(buOnly.json.research.total, 3);
   assert.deepEqual(buOnly.queried, [
     "2a3fd7a6-1dcc-4b57-b394-0f8821b3a2c7",
