@@ -102,6 +102,50 @@ function isVolunteerRecord(page: NotionPage): boolean {
   return Boolean(name) && name !== "Campus2Care QA Test";
 }
 
+const SCHOOL_HOST: Record<string, Campus> = { "bu.edu": "BU", "bc.edu": "BC" };
+
+function normalizedEmail(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+function emailValues(page: NotionPage, names: readonly string[]): string[] {
+  const properties = page.properties ?? {};
+  return names
+    .map((name) => normalizedEmail(propertyText(properties[name])))
+    .filter((email) => email.includes("@"));
+}
+
+function schoolCampuses(emails: readonly string[]): Campus[] {
+  const found = new Set<Campus>();
+  for (const email of emails) {
+    const host = email.slice(email.lastIndexOf("@") + 1);
+    const campus = SCHOOL_HOST[host];
+    if (campus) found.add(campus);
+  }
+  return [...found];
+}
+
+function pipelineEmails(pages: NotionPage[]): Set<string> {
+  const emails = new Set<string>();
+  for (const page of pages) {
+    if (page.in_trash || page.is_archived || page.archived) continue;
+    for (const email of emailValues(page, ["Email", "Alternate Email"])) emails.add(email);
+  }
+  return emails;
+}
+
+// The v1.6 assignment roster has no Campus property. A @bu.edu or @bc.edu
+// address on Owner Email or Portal Email is the campus. When neither address
+// is a school domain, fall back to the same address on that campus pipeline.
+// Conflicting school domains are left unscoped.
+function onCampus(page: NotionPage, campus: Campus, knownEmails: Set<string>): boolean {
+  const emails = emailValues(page, ["Owner Email", "Portal Email"]);
+  const schools = schoolCampuses(emails);
+  if (schools.length > 1) return false;
+  if (schools.length === 1) return schools[0] === campus;
+  return emails.some((email) => knownEmails.has(email));
+}
+
 // Keep the same stage labels and blank-stage bucket as the native Notion chart.
 const STAGE_NAMES = ["Cleared", "Hospital Onboarding", "Needs Interview", "Needs Placement", "Needs Workshop", "No Stage"] as const;
 type StageName = (typeof STAGE_NAMES)[number];
@@ -139,9 +183,10 @@ function isOpenTask(page: NotionPage): boolean {
   return status !== "Done" && status !== "Archived";
 }
 
-// Assignment 1 on the v1.6 roster. Leadership rows are excluded. Phase comes
-// from the Research Status database when that source is configured and shared;
-// a missing source does not fail the rest of the HQ banner.
+// Cleared for the official assignment: non-leadership rows on the v1.6 roster
+// whose Status is "Approved as training complete" or "Needs supervisor review".
+// Phase still comes from the Research Status database when that source is
+// configured and shared; a missing source does not fail the rest of the HQ banner.
 async function researchProgress(teamPages: NotionPage[]) {
   let phase = "unset";
   const statusId = researchStatusId();
@@ -183,6 +228,7 @@ async function scopedMetrics(scope: JarvisScope): Promise<Response> {
   const pipeline = wantsMetric(scope, "volunteers") || wantsMetric(scope, "cleared");
   const tasks = wantsMetric(scope, "tasks");
   const research = wantsMetric(scope, "research");
+  const campusRoster = research && scope.campus !== null;
   try {
     const queries: Promise<void>[] = [];
     let buPages: NotionPage[] = [];
@@ -190,10 +236,10 @@ async function scopedMetrics(scope: JarvisScope): Promise<Response> {
     let taskPages: NotionPage[] = [];
     let teamPages: NotionPage[] = [];
 
-    if (pipeline && campusList.includes("BU")) {
+    if ((pipeline || campusRoster) && campusList.includes("BU")) {
       queries.push(queryAllPages(PIPELINE_DATA_SOURCE).then((pages) => { buPages = pages; }));
     }
-    if (pipeline && campusList.includes("BC")) {
+    if ((pipeline || campusRoster) && campusList.includes("BC")) {
       queries.push(queryAllPages(BC_PIPELINE_DATA_SOURCE).then((pages) => { bcPages = pages; }));
     }
     if (tasks) queries.push(queryAllPages(TASKS_DATA_SOURCE).then((pages) => { taskPages = pages; }));
@@ -224,7 +270,13 @@ async function scopedMetrics(scope: JarvisScope): Promise<Response> {
       const today = easternDate(new Date());
       body.dueTasks = taskPages.filter((page) => isDueTask(page, today)).length;
     }
-    if (research) body.research = await researchProgress(teamPages);
+    if (research) {
+      const campus = scope.campus;
+      const roster = campus
+        ? teamPages.filter((page) => onCampus(page, campus, pipelineEmails(campus === "BU" ? buPages : bcPages)))
+        : teamPages;
+      body.research = await researchProgress(roster);
+    }
     return jsonResponse(body);
   } catch {
     return jsonResponse({ error: "Live metrics are temporarily unavailable" }, 503);

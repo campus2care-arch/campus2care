@@ -84,7 +84,7 @@ const roster = (value) => ({ select: { name: value } });
 const card = (value) => ({ rich_text: [{ plain_text: value }] });
 const assignmentTitle = (value) => ({ title: [{ plain_text: value }] });
 
-function assignmentRow({ title, cardId, status, rosterStatus, owner, checker, emailAddress }) {
+function assignmentRow({ title, cardId, status, rosterStatus, owner, checker, emailAddress, portalEmail }) {
   return { properties: {
     Assignment: assignmentTitle(title),
     Card: card(cardId),
@@ -93,6 +93,7 @@ function assignmentRow({ title, cardId, status, rosterStatus, owner, checker, em
     "Proposed Owner": text(owner),
     "Second Checker": text(checker),
     "Owner Email": email(emailAddress),
+    ...(portalEmail ? { "Portal Email": email(portalEmail) } : {}),
   } };
 }
 
@@ -139,7 +140,7 @@ test("assignment statuses map onto not started, in progress, submitted, and chec
   assert.equal(json.research.inProgress, 2);
   assert.equal(json.research.submitted, 1);
   assert.equal(json.research.checked, 1);
-  assert.equal(json.research.completed, 1);
+  assert.equal(json.research.completed, 2);
   assert.equal(json.research.confirmed, 3);
   assert.equal(json.research.pending, 1);
 });
@@ -261,4 +262,49 @@ test("an unrecognized metrics list keeps the combined payload", async () => {
   assert.equal(json.metrics, undefined);
   assert.equal(queried.includes("2715ffc8-cf3e-4c01-8239-48ab03eb6988"), false);
   assert.equal(queried.filter((id) => id === "c1ebdb3e-649c-4c5a-9ed2-e1099ac673ce").length, 1);
+});
+
+test("official-assignment clearance counts training-complete rows and follows campus", async () => {
+  const rows = [
+    assignmentRow({ title: "A1 · Jinny", cardId: "A1-Jinny", status: "Approved as training complete", rosterStatus: "Accepted", owner: "Jinny", checker: "Aiden", emailAddress: "jjlee4jc@bu.edu" }),
+    assignmentRow({ title: "A1 · Ryan", cardId: "A1-Ryan", status: "Approved as training complete", rosterStatus: "Pending written acceptance", owner: "Ryan", checker: "Jinny", emailAddress: "ryan.daves@campus2care.org", portalEmail: "davesr@bc.edu" }),
+    assignmentRow({ title: "A1 · Charlotte", cardId: "A1-Charlotte", status: "Approved as training complete", rosterStatus: "Accepted", owner: "Charlotte", checker: "Sophie", emailAddress: "csnyc04@gmail.com" }),
+    assignmentRow({ title: "A1 · Sam", cardId: "A1-Sam", status: "Approved as training complete", rosterStatus: "Accepted", owner: "Sam", checker: "Ryan", emailAddress: "sam@gmail.com" }),
+    assignmentRow({ title: "A1 · Ada", cardId: "A1-Ada", status: "Needs supervisor review", rosterStatus: "Accepted", owner: "Ada", checker: "Brian", emailAddress: "ada@bu.edu" }),
+    assignmentRow({ title: "A1 · Casey", cardId: "A1-Casey", status: "Needs supervisor review", rosterStatus: "Accepted", owner: "Casey", checker: "Ryan", emailAddress: "casey@gmail.com", portalEmail: "casey@bc.edu" }),
+    assignmentRow({ title: "A1 · Pat", cardId: "A1-Pat", status: "Approved as training complete", rosterStatus: "Accepted", owner: "Pat", checker: "Ada", emailAddress: "pat@bu.edu", portalEmail: "pat@bc.edu" }),
+    assignmentRow({ title: "Leadership | gate", cardId: "LEAD", status: "Approved as training complete", rosterStatus: "Leadership", owner: "Andrew", checker: "None", emailAddress: "lead@bu.edu" }),
+  ];
+  const bu = [
+    { properties: { Volunteer: titled("Charlotte Sirota"), Email: email("csnyc04@gmail.com") } },
+    { archived: true, properties: { Volunteer: titled("Archived match"), Email: email("sam@gmail.com") } },
+  ];
+  const bc = [
+    { properties: { Volunteer: titled("Sam BC"), Email: email("sam@gmail.com"), "Alternate Email": email("unused@bc.edu") } },
+  ];
+  const all = await check([], rows, bu, bc);
+  assert.equal(all.json.research.completed, 7);
+  assert.equal(all.json.research.checked, 5);
+  assert.equal(all.json.research.submitted, 2);
+
+  const bcOnly = await check([], rows, bu, bc, "https://www.campus2care.org/api/jarvis/metrics?campus=BC&metrics=research");
+  assert.equal(bcOnly.response.status, 200);
+  assert.equal(bcOnly.json.campus, "BC");
+  assert.deepEqual(bcOnly.json.metrics, ["research"]);
+  assert.equal(bcOnly.json.research.completed, 3);
+  assert.equal(bcOnly.json.research.total, 3);
+  assert.equal("dueTasks" in bcOnly.json, false);
+  assert.equal("totalVolunteers" in bcOnly.json, false);
+  assert.deepEqual(bcOnly.queried, [
+    "c62767c6-3b89-4f45-82d5-9b8a17eb71ee",
+    "c1ebdb3e-649c-4c5a-9ed2-e1099ac673ce",
+  ]);
+
+  const buOnly = await check([], rows, bu, bc, "https://www.campus2care.org/api/jarvis/metrics?campus=BU&metrics=research");
+  assert.equal(buOnly.json.research.completed, 3);
+  assert.equal(buOnly.json.research.total, 3);
+  assert.deepEqual(buOnly.queried, [
+    "2a3fd7a6-1dcc-4b57-b394-0f8821b3a2c7",
+    "c1ebdb3e-649c-4c5a-9ed2-e1099ac673ce",
+  ]);
 });
