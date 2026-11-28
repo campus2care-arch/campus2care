@@ -50,7 +50,7 @@ const METRIC_LABELS: Record<MetricKey, string> = {
   volunteers: "total volunteers",
   cleared: "cleared volunteers",
   tasks: "tasks due",
-  research: "assignment progress",
+  research: "cleared for official assignment",
 };
 
 export function campusDisplayName(campus: Campus): string {
@@ -134,13 +134,6 @@ function researchRow(value: unknown): value is ResearchMetrics {
     && confirmed + pending <= total;
 }
 
-export function researchTileDetail(research: ResearchMetrics): string {
-  if (research.notStarted === research.total) {
-    return `${research.confirmed} confirmed · ${research.pending} pending · not started`;
-  }
-  return `${research.notStarted} not started · ${research.inProgress} in progress · ${research.submitted} submitted · ${research.checked} checked`;
-}
-
 export function validateBannerMetrics(data: unknown, scope: JarvisScope): data is BannerMetrics {
   if (!data || typeof data !== "object") return false;
   const row = data as Record<string, unknown>;
@@ -193,19 +186,21 @@ export function scopedBannerCopy(scope: JarvisScope): { eyebrow: string; subtitl
   if (!isScoped(scope)) return null;
   const metrics = activeMetrics(scope);
   const campusName = scope.campus ? campusDisplayName(scope.campus) : null;
-  const volunteerLabels = metrics
-    .filter((metric) => metric === "volunteers" || metric === "cleared")
+  // Volunteer pipeline counts and official-assignment clearance follow the campus
+  // filter. Due tasks stay organization-wide because that database has no campus.
+  const campusLabels = metrics
+    .filter((metric) => metric === "volunteers" || metric === "cleared" || metric === "research")
     .map((metric) => METRIC_LABELS[metric]);
   const orgLabels = metrics
-    .filter((metric) => metric === "tasks" || metric === "research")
+    .filter((metric) => metric === "tasks")
     .map((metric) => METRIC_LABELS[metric]);
   let subtitle: string;
-  if (campusName && orgLabels.length && volunteerLabels.length === 0) {
+  if (campusName && orgLabels.length && campusLabels.length === 0) {
     subtitle = `Organization-wide ${joinList(orgLabels)}.`;
-  } else if (campusName && volunteerLabels.length && orgLabels.length) {
-    subtitle = `${campusName} ${joinList(volunteerLabels)}, plus organization-wide ${joinList(orgLabels)}.`;
+  } else if (campusName && campusLabels.length && orgLabels.length) {
+    subtitle = `${campusName} ${joinList(campusLabels)}, plus organization-wide ${joinList(orgLabels)}.`;
   } else if (campusName) {
-    subtitle = `${campusName} ${joinList(volunteerLabels)}.`;
+    subtitle = `${campusName} ${joinList(campusLabels)}.`;
   } else {
     subtitle = `Campus2Care ${joinList(metrics.map((metric) => METRIC_LABELS[metric]))}.`;
   }
