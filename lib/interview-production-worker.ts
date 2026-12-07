@@ -407,7 +407,9 @@ export async function handleProductionCanaryJob(job: Job, deps: WorkerServices =
       deps.sendStaffConfirmation??sendProductionStaffBookingConfirmation);
   } catch(e){return outcome(e);}
 }
-/** Lease jobs atomically. Expired leases are quarantined rather than replayed. */
+/** Lease jobs atomically. An expired calendar-create lease is requeued: the event
+ * id is deterministic and create reads the existing event before writing. Gmail,
+ * Notion, and cancel leases stay quarantined so a replay cannot send twice. */
 export async function processProductionCanaryOutbox(
   limit=3,deps: WorkerServices = {},
 ): Promise<{claimed:number;done:number;reconciliation:number;retry:number}> {
@@ -418,7 +420,15 @@ export async function processProductionCanaryOutbox(
   const canaryPages="pages" in config ? [...config.pages].join(",") : "";
   const staffConfirmations=staffConfirmationsApproved();
   const db=deps.db??productionInterviewDatabase();
-  await db`UPDATE interview.integration_outbox j SET state='reconcile_required',
+  await db`UPDATE interview.integration_outbox j SET
+    state=CASE WHEN j.attempts<5
+      AND j.provider='google_calendar' AND j.action='create_event'
+      AND j.operation_key LIKE 'interview-calendar:create:%'
+      THEN 'retry' ELSE 'reconcile_required' END,
+    next_attempt_at=CASE WHEN j.attempts<5
+      AND j.provider='google_calendar' AND j.action='create_event'
+      AND j.operation_key LIKE 'interview-calendar:create:%'
+      THEN now() ELSE j.next_attempt_at END,
     last_error_code='expired_production_lease',lease_until=NULL,updated_at=now()
     WHERE j.state='processing' AND j.lease_until<now()
       AND (j.operation_key LIKE 'interview-calendar:create:%' OR
@@ -435,6 +445,21 @@ export async function processProductionCanaryOutbox(
           JOIN interview.invitation i ON i.id=r.invitation_id
           JOIN interview.applicant_contact c ON c.invitation_id=i.id
         WHERE (r.id=j.object_id OR x.id=j.object_id) AND (${liveMode} OR lower(c.email)=ANY(string_to_array(${canaryEmails},',')))
+          AND (${liveMode} OR replace(lower(r.notion_page_id),'-','')=ANY(string_to_array(${canaryPages},',')))
+      )`;
+  // A calendar create quarantined by an earlier expired lease can still be
+  // replayed while the hold is waiting. Five attempts stay exhausted.
+  await db`UPDATE interview.integration_outbox j SET state='retry',
+    next_attempt_at=now(),lease_until=NULL,updated_at=now()
+    WHERE j.state='reconcile_required' AND j.last_error_code='expired_production_lease'
+      AND j.attempts<5 AND j.provider='google_calendar' AND j.action='create_event'
+      AND j.operation_key LIKE 'interview-calendar:create:%'
+      AND EXISTS (
+        SELECT 1 FROM interview.reservation r
+          JOIN interview.invitation i ON i.id=r.invitation_id
+          JOIN interview.applicant_contact c ON c.invitation_id=i.id
+        WHERE r.id=j.object_id AND r.status='calendar_pending'
+          AND (${liveMode} OR lower(c.email)=ANY(string_to_array(${canaryEmails},',')))
           AND (${liveMode} OR replace(lower(r.notion_page_id),'-','')=ANY(string_to_array(${canaryPages},',')))
       )`;
   let claimed=0,done=0,reconciliation=0,retry=0;

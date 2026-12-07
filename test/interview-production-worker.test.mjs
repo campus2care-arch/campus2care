@@ -317,6 +317,110 @@ test("staff booking confirmation sends from the outbox and does not send after c
   }
 });
 
+test("expired calendar create leases are requeued, and gmail leases stay quarantined",async()=>{
+  const now=Date.now();
+  const reservation="11111111-1111-4111-8111-111111111111";
+  const stuckReservation="22222222-2222-4222-8222-222222222222";
+  const exhaustedReservation="33333333-3333-4333-8333-333333333333";
+  const gmailReservation="44444444-4444-4444-8444-444444444444";
+  const confirmedReservation="55555555-5555-4555-8555-555555555555";
+  const otherReservation="66666666-6666-4666-8666-666666666666";
+  const rows=[
+    {id:"c1111111-1111-4111-8111-111111111111",state:"processing",attempts:1,
+      lease_until:now-1000,provider:"google_calendar",action:"create_event",
+      operation_key:"interview-calendar:create:"+reservation,object_id:reservation,
+      last_error_code:null,next_attempt_at:null},
+    {id:"c2222222-2222-4222-8222-222222222222",state:"reconcile_required",attempts:1,
+      lease_until:null,provider:"google_calendar",action:"create_event",
+      operation_key:"interview-calendar:create:"+stuckReservation,object_id:stuckReservation,
+      last_error_code:"expired_production_lease",next_attempt_at:null},
+    {id:"c3333333-3333-4333-8333-333333333333",state:"processing",attempts:5,
+      lease_until:now-1000,provider:"google_calendar",action:"create_event",
+      operation_key:"interview-calendar:create:"+exhaustedReservation,object_id:exhaustedReservation,
+      last_error_code:null,next_attempt_at:null},
+    {id:"c4444444-4444-4444-8444-444444444444",state:"processing",attempts:1,
+      lease_until:now-1000,provider:"gmail",action:"send_message",
+      operation_key:"interview-mail:confirmation:"+gmailReservation,object_id:gmailReservation,
+      last_error_code:null,next_attempt_at:null},
+    {id:"c5555555-5555-4555-8555-555555555555",state:"reconcile_required",attempts:1,
+      lease_until:null,provider:"google_calendar",action:"create_event",
+      operation_key:"interview-calendar:create:"+confirmedReservation,object_id:confirmedReservation,
+      last_error_code:"expired_production_lease",next_attempt_at:null},
+    {id:"c6666666-6666-4666-8666-666666666666",state:"reconcile_required",attempts:1,
+      lease_until:null,provider:"google_calendar",action:"create_event",
+      operation_key:"interview-calendar:create:"+otherReservation,object_id:otherReservation,
+      last_error_code:"production_calendar_state_conflict",next_attempt_at:null},
+  ];
+  const reservations={
+    [reservation]:{status:"calendar_pending"},
+    [stuckReservation]:{status:"calendar_pending"},
+    [exhaustedReservation]:{status:"calendar_pending"},
+    [gmailReservation]:{status:"calendar_pending"},
+    [confirmedReservation]:{status:"confirmed"},
+    [otherReservation]:{status:"calendar_pending"},
+  };
+  const likeFor=(key)=>key.startsWith("interview-reminder:")||key.startsWith("interview-staff-reminder:")
+    ? key.split(":")[0]+":%" : key.split(":").slice(0,2).join(":")+":%";
+  const db=async(parts)=>{
+    const text=parts.join("?");
+    if(text.includes("j.lease_until<now()")&&text.includes("expired_production_lease")){
+      const requeue=/CASE WHEN j\.attempts<5\s+AND j\.provider='google_calendar' AND j\.action='create_event'\s+AND j\.operation_key LIKE 'interview-calendar:create:%'\s+THEN 'retry' ELSE 'reconcile_required' END/.test(text);
+      assert.equal(requeue,true);
+      assert.match(text,/lower\(c\.email\)=ANY/);
+      for(const row of rows){
+        if(row.state!=="processing"||row.lease_until>=now)continue;
+        if(!text.includes("'"+likeFor(row.operation_key)+"'"))continue;
+        const calendarCreate=row.attempts<5&&row.provider==="google_calendar"&&row.action==="create_event"&&
+          row.operation_key.startsWith("interview-calendar:create:");
+        row.state=calendarCreate?"retry":"reconcile_required";
+        row.lease_until=null;
+        row.last_error_code="expired_production_lease";
+        if(row.state==="retry")row.next_attempt_at=new Date(now);
+      }
+      return [];
+    }
+    if(text.includes("r.status='calendar_pending'")&&text.includes("SET state='retry'")){
+      assert.match(text,/j\.state='reconcile_required'/);
+      assert.match(text,/j\.last_error_code='expired_production_lease'/);
+      assert.match(text,/j\.attempts<5/);
+      assert.match(text,/j\.provider='google_calendar'/);
+      assert.match(text,/j\.action='create_event'/);
+      assert.match(text,/interview-calendar:create:%/);
+      assert.match(text,/lower\(c\.email\)=ANY/);
+      for(const row of rows){
+        const reservationRow=reservations[row.object_id];
+        if(row.state==="reconcile_required"&&row.last_error_code==="expired_production_lease"&&
+          row.attempts<5&&row.provider==="google_calendar"&&row.action==="create_event"&&
+          row.operation_key.startsWith("interview-calendar:create:")&&
+          reservationRow?.status==="calendar_pending"){
+          row.state="retry";
+          row.lease_until=null;
+          row.next_attempt_at=new Date(now);
+        }
+      }
+      return [];
+    }
+    return [];
+  };
+  db.begin=fn=>fn(db);
+  assert.deepEqual(await worker.processProductionCanaryOutbox(1,{db}),
+    {claimed:0,done:0,reconciliation:0,retry:0});
+  const byId=id=>rows.find(row=>row.id===id);
+  const replayed=byId("c1111111-1111-4111-8111-111111111111");
+  assert.equal(replayed.state,"retry");
+  assert.equal(replayed.lease_until,null);
+  assert.equal(replayed.last_error_code,"expired_production_lease");
+  assert.ok(replayed.next_attempt_at instanceof Date);
+  assert.equal(byId("c2222222-2222-4222-8222-222222222222").state,"retry");
+  assert.equal(byId("c3333333-3333-4333-8333-333333333333").state,"reconcile_required");
+  assert.equal(byId("c3333333-3333-4333-8333-333333333333").last_error_code,"expired_production_lease");
+  assert.equal(byId("c4444444-4444-4444-8444-444444444444").state,"reconcile_required");
+  assert.equal(byId("c4444444-4444-4444-8444-444444444444").last_error_code,"expired_production_lease");
+  assert.equal(byId("c5555555-5555-4555-8555-555555555555").state,"reconcile_required");
+  assert.equal(byId("c6666666-6666-4666-8666-666666666666").state,"reconcile_required");
+  assert.equal(byId("c6666666-6666-4666-8666-666666666666").last_error_code,"production_calendar_state_conflict");
+});
+
 test("staff confirmation jobs are not claimed until the founder flag is on",async()=>{
   const previous=process.env.INTERVIEW_REAL_STAFF_CONFIRMATIONS_APPROVED;
   const capture=()=>{

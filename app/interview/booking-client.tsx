@@ -1,5 +1,6 @@
 "use client";
 
+import { pendingBookingPollDelay } from "../../lib/interview-booking-status-poll";
 import { interviewSessionToken } from "../../lib/interview-booking-session";
 import Image from "next/image";
 import Link from "next/link";
@@ -93,15 +94,37 @@ export default function InterviewBookingClient({mode="synthetic"}:{mode?:"synthe
   }, [refresh, token]);
 
   useEffect(()=>{
-    if(!token||(!["calendar_pending","cancel_pending"].includes(booking?.status??"")&&!reschedule?.state))return;
-    let attempts=0,polling=false;
-    const timer=setInterval(()=>{
-      if(polling)return;
-      if(attempts++>=30){clearInterval(timer);return;}
+    const pendingBooking=["calendar_pending","cancel_pending"].includes(booking?.status??"");
+    if(!token||(!pendingBooking&&!reschedule?.state))return;
+    let completed=0,polling=false,stopped=false,timer=0;
+    const schedule=(delay:number)=>{
+      window.clearTimeout(timer);
+      timer=window.setTimeout(()=>{void run();},delay);
+    };
+    const run=()=>{
+      if(stopped||polling)return;
       polling=true;
-      void refresh(token).finally(()=>{polling=false;});
-    },2000);
-    return ()=>clearInterval(timer);
+      void refresh(token).finally(()=>{
+        polling=false;
+        if(stopped)return;
+        completed+=1;
+        schedule(pendingBookingPollDelay(completed));
+      });
+    };
+    const wake=()=>{
+      if(stopped||document.visibilityState==="hidden")return;
+      window.clearTimeout(timer);
+      run();
+    };
+    schedule(pendingBookingPollDelay(0));
+    document.addEventListener("visibilitychange",wake);
+    window.addEventListener("focus",wake);
+    return ()=>{
+      stopped=true;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange",wake);
+      window.removeEventListener("focus",wake);
+    };
   },[token,booking?.status,reschedule?.state,refresh]);
 
   const abortReplacement=async()=>{

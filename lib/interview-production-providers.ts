@@ -234,6 +234,10 @@ async function finishCalendarEvent(
   }
   if (!notified.ok) {
     console.error("production_calendar_invite_failed", { httpStatus: notified.status });
+    // The event and its Meet link already exist. A failed attendee notification
+    // must not block confirmation: the Campus2Care email carries the Meet link.
+    // Return without another Google call so a rejected PATCH cannot send a second invite.
+    if (event.meetUrl) return event;
     throw new ProductionProviderError("production_calendar_invite_unknown", "retry", notified.status);
   }
   const sent = parsedCalendarEvent(await json(notified), operationKey);
