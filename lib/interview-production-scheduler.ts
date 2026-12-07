@@ -67,8 +67,10 @@ export async function queueProductionInterviewerReminders(db:Sql,now=new Date())
       FROM interview.reservation r
       JOIN interview.invitation inv ON inv.id=r.invitation_id
       JOIN interview.applicant_contact c ON c.invitation_id=inv.id
+      -- (lead_id, starts_at) identifies one slot. Its stored campus is only the
+      -- generation label; a BU applicant may hold a BC-labelled slot.
       JOIN interview.schedule_slot s ON s.lead_id=r.interviewer_id
-        AND s.campus=r.campus AND s.starts_at=r.starts_at AND s.approved_by IS NOT NULL
+        AND s.starts_at=r.starts_at AND s.approved_by IS NOT NULL
       JOIN interview.schedule_participant p ON p.slot_id=s.id AND p.role IN ('lead','shadow')
       JOIN interview.interviewer i ON i.id=p.participant_id
       WHERE r.status='confirmed' AND r.meet_url IS NOT NULL AND inv.revoked_at IS NULL

@@ -192,6 +192,13 @@ export async function createOrReadProductionInterviewEvent(
   return ready(parsedCalendarEvent(await json(response), input.operationKey));
 }
 
+const transientCalendarStatus = (status: number) =>
+  status === 409 || status === 412 || status === 429 || status >= 500;
+let calendarSettleMs = 1500;
+/** Test hook: lets unit tests skip the real settle delay. */
+export function setCalendarSettleDelayForTests(ms: number) { calendarSettleMs = Math.max(0, ms); }
+const calendarSettleDelay = () => new Promise<void>(resolve => setTimeout(resolve, calendarSettleMs));
+
 /** Email the event only after a Meet link exists. A failed conference is re-requested. */
 async function finishCalendarEvent(
   transport: Transport, auth: { Authorization: string }, operationKey: string, event: ProductionCalendarEvent,
@@ -211,13 +218,24 @@ async function finishCalendarEvent(
     event = next;
   }
   if (!event.meetUrl || event.invitesSent) return event;
-  const notified = await send(transport, CALENDAR + "/" + encodeURIComponent(event.id) + "?conferenceDataVersion=1&sendUpdates=all", {
+  const notify = () => send(transport, CALENDAR + "/" + encodeURIComponent(event.id) + "?conferenceDataVersion=1&sendUpdates=all", {
     method: "PATCH", headers: { ...auth, "Content-Type": "application/json" },
     body: JSON.stringify({ extendedProperties: { private: {
       c2cOperationKey: operationKey, c2cInvitesSent: "true",
     } } }),
   });
-  if (!notified.ok) throw new ProductionProviderError("production_calendar_invite_unknown", "retry");
+  let notified = await notify();
+  // Google often rejects a PATCH issued right after the insert (409/412/429/5xx)
+  // while the new event and its conference settle. Retry once in-process so the
+  // applicant is not left on "being processed" until the next scheduler run.
+  if (!notified.ok && transientCalendarStatus(notified.status)) {
+    await calendarSettleDelay();
+    notified = await notify();
+  }
+  if (!notified.ok) {
+    console.error("production_calendar_invite_failed", { httpStatus: notified.status });
+    throw new ProductionProviderError("production_calendar_invite_unknown", "retry", notified.status);
+  }
   const sent = parsedCalendarEvent(await json(notified), operationKey);
   return sent.meetUrl ? sent : { ...event, invitesSent: true };
 }

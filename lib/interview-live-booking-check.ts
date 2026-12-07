@@ -65,9 +65,13 @@ export async function liveBookingStatus(db: Sql = productionInterviewDatabase(),
   for (const week of [thisWeek, next.toISOString().slice(0, 10)]) {
     for (const slot of await readSlotTimetable("ALL", week, db)) {
       if (Date.parse(slot.startsAt) <= now.getTime()) continue;
-      if (slot.status === "open") openSlots[slot.campus]++;
-      else if (slot.status === "booked") bookedSlots[slot.campus]++;
-      else blockedSlots[slot.campus]++;
+      // A slot serves every campus its lead allows; a booking counts for the
+      // applicant's campus, not the slot's generation label.
+      if (slot.status === "booked") bookedSlots[slot.reservationCampus ?? slot.campus]++;
+      else for (const campus of slot.campuses) {
+        if (slot.status === "open") openSlots[campus]++;
+        else blockedSlots[campus]++;
+      }
     }
   }
   if (openSlots.BU === 0) problems.push("no_open_bu_slots");

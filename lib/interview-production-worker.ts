@@ -80,7 +80,8 @@ export function isCanaryJob(job: Job): boolean {
     (job.provider==="gmail" && job.action==="send_message" && job.operation_key==="interview-mail:reschedule:"+job.object_id);
 }
 function outcome(error: unknown): JobResult {
-  if(error instanceof ProductionProviderError)return {state:error.disposition,code:error.code};
+  if(error instanceof ProductionProviderError)return {state:error.disposition,code:error.code,
+    ...(error.httpStatus!=null?{errorClass:"provider_http",httpStatus:error.httpStatus}:{})};
   return {state:"reconcile_required",code:"production_provider_outcome_unknown"};
 }
 async function readReservation(db: Sql, id: string): Promise<Reservation> {
@@ -192,7 +193,7 @@ async function runNotion(job: Job, db: Sql, sync: typeof syncProductionInterview
         FROM interview.schedule_slot s
         JOIN interview.schedule_participant p ON p.slot_id=s.id AND p.role IN ('lead','shadow')
         JOIN interview.interviewer i ON i.id=p.participant_id
-        WHERE s.lead_id=${res.interviewer_id} AND s.campus=${res.campus}
+        WHERE s.lead_id=${res.interviewer_id}
           AND s.starts_at=${res.starts_at.toISOString()}::timestamptz
           AND s.approved_by IS NOT NULL
           AND (i.active OR p.role='shadow') AND i.staff_access AND i.removed_at IS NULL
@@ -240,7 +241,7 @@ async function runStaffConfirmation(
     FROM interview.schedule_slot s
     JOIN interview.schedule_participant p ON p.slot_id=s.id
     JOIN interview.interviewer i ON i.id=p.participant_id
-    WHERE s.lead_id=${res.interviewer_id} AND s.campus=${res.campus}
+    WHERE s.lead_id=${res.interviewer_id}
       AND s.starts_at=${res.starts_at.toISOString()}::timestamptz
       AND s.approved_by IS NOT NULL AND i.id=${staffId}::uuid
       AND p.role IN ('lead','shadow') AND (i.active OR p.role='shadow') AND i.staff_access
@@ -334,7 +335,7 @@ async function runGmail(
       FROM interview.schedule_slot s
       JOIN interview.schedule_participant p ON p.slot_id=s.id
       JOIN interview.interviewer i ON i.id=p.participant_id
-      WHERE s.lead_id=${res.interviewer_id} AND s.campus=${res.campus}
+      WHERE s.lead_id=${res.interviewer_id}
         AND s.starts_at=${res.starts_at.toISOString()}::timestamptz
         AND s.approved_by IS NOT NULL AND i.id=${staffId}::uuid
         AND p.role IN ('lead','shadow') AND (i.active OR p.role='shadow') AND i.staff_access

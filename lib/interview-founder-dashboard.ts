@@ -44,7 +44,7 @@ export function buildFounderDashboard(input: {
   applicants: ProductionPipelineApplicant[]; facts: AudienceReviewFacts; authSecret: string; now: Date;
   sent: Map<string, { count: number; last: string | null }>;
   bookings: Map<string, "active" | "completed" | "no_show">;
-  openSlots: Record<Campus, number>;
+  openSlots: OpenSlotCounts;
 }) {
   const review = reviewProductionApplicantAudience({ applicants: input.applicants, facts: input.facts,
     authSecret: input.authSecret, now: input.now });
@@ -87,7 +87,9 @@ export function buildFounderDashboard(input: {
   return { rows, mismatches };
 }
 
-export function summarize(rows: ApplicantRow[], campus: Campus | "ALL", openSlots: Record<Campus, number>,
+/** Per-campus open slots. A shared slot counts for each campus; ALL is the distinct total. */
+export type OpenSlotCounts = Record<Campus, number> & { ALL?: number };
+export function summarize(rows: ApplicantRow[], campus: Campus | "ALL", openSlots: OpenSlotCounts,
   remaining: Record<Campus, number>): DashboardSummary {
   const scope = rows.filter((r) => campus === "ALL" || r.campus === campus);
   const campuses: Campus[] = campus === "ALL" ? ["BU", "BC"] : [campus];
@@ -105,7 +107,8 @@ export function summarize(rows: ApplicantRow[], campus: Campus | "ALL", openSlot
     noShows: scope.filter((r) => r.booking === "no_show").length,
     awaitingResponse: live.filter((r) => r.invitationsSent > 0 && r.booking === "none" &&
       r.interviewStatus === "Not Scheduled").length,
-    openSlots: campuses.reduce((t, c) => t + openSlots[c], 0),
+    openSlots: campus === "ALL" && typeof openSlots.ALL === "number"
+      ? openSlots.ALL : campuses.reduce((t, c) => t + openSlots[c], 0),
     remainingCapacity: campuses.reduce((t, c) => t + remaining[c], 0),
   };
 }
@@ -129,13 +132,15 @@ export async function loadFounderDashboard(db: Sql = productionAudienceReviewDat
       "ORDER BY e.id DESC LIMIT 1) a ON TRUE " +
       "WHERE r.status NOT IN ('canceled','expired','failed') GROUP BY r.recipient_hmac"),
     // Bookable slots: active lead with capacity, not booked. A shadower is not required.
-    db.unsafe<{ campus: Campus; open: number }[]>(
-      "SELECT s.campus,count(*)::int AS open FROM interview.schedule_slot s JOIN interview.interviewer i ON i.id=s.lead_id " +
+    db.unsafe<{ campus: Campus | "ALL"; open: number }[]>(
+      // A slot serves every campus its lead allows; ALL is the distinct slot count.
+      "SELECT COALESCE(served.campus,'ALL') AS campus,count(DISTINCT s.id)::int AS open FROM interview.schedule_slot s " +
+      "JOIN interview.interviewer i ON i.id=s.lead_id CROSS JOIN LATERAL unnest(i.allowed_campuses) AS served(campus) " +
       "WHERE s.approved_by IS NOT NULL AND i.active AND i.weekly_capacity_limit>0 AND s.starts_at>now()+interval '30 minutes' " +
       "AND NOT EXISTS (SELECT 1 FROM interview.reservation r WHERE r.interviewer_id=s.lead_id AND r.starts_at=s.starts_at " +
-      "AND r.status NOT IN ('canceled','expired','failed')) GROUP BY s.campus"),
+      "AND r.status NOT IN ('canceled','expired','failed')) GROUP BY GROUPING SETS ((served.campus),())"),
   ]);
-  const openSlots: Record<Campus, number> = { BU: 0, BC: 0 };
+  const openSlots: OpenSlotCounts = { BU: 0, BC: 0, ALL: 0 };
   for (const r of slotRows) openSlots[r.campus] = r.open;
   const built = buildFounderDashboard({
     applicants, facts, authSecret: process.env.INTERVIEW_AUTH_SECRET ?? "", now: new Date(),
