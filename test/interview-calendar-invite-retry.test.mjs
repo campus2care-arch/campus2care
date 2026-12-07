@@ -54,21 +54,35 @@ test("a transient invite PATCH failure right after insert is retried once in-pro
   assert.equal(result.meetUrl,meet);
   assert.equal(result.invitesSent,true);
 });
-test("a persistent invite failure stays retryable and keeps the Google HTTP status",async()=>{
+test("a persistent invite failure still retries once, then returns the existing Meet event",async()=>{
   setup();const g=google([503,503]);
-  await assert.rejects(provider.createOrReadProductionInterviewEvent(input,g.transport),error=>{
-    assert.equal(error.code,"production_calendar_invite_unknown");
-    assert.equal(error.disposition,"retry");
-    assert.equal(error.httpStatus,503);
-    return true;
-  });
+  const logs=[];
+  const original=console.error;
+  console.error=(...args)=>logs.push(args);
+  try{
+    const result=await provider.createOrReadProductionInterviewEvent(input,g.transport);
+    assert.equal(result.meetUrl,meet);
+    assert.equal(result.id,eventId);
+    assert.equal(result.status,"confirmed");
+    assert.equal(result.invitesSent,false);
+  }finally{console.error=original;}
   assert.deepEqual(g.invites,[503,503]);
+  assert.deepEqual(logs,[["production_calendar_invite_failed",{httpStatus:503}]]);
 });
-test("a non-transient invite failure is not retried in-process",async()=>{
+test("an invite PATCH 403 with an existing Meet link returns the event and does not throw",async()=>{
   setup();const g=google([403]);
-  await assert.rejects(provider.createOrReadProductionInterviewEvent(input,g.transport),
-    error=>error.httpStatus===403);
+  const logs=[];
+  const original=console.error;
+  console.error=(...args)=>logs.push(args);
+  try{
+    const result=await provider.createOrReadProductionInterviewEvent(input,g.transport);
+    assert.equal(result.meetUrl,meet);
+    assert.equal(result.id,eventId);
+    assert.equal(result.status,"confirmed");
+    assert.equal(result.invitesSent,false);
+  }finally{console.error=original;}
   assert.deepEqual(g.invites,[403]);
+  assert.deepEqual(logs,[["production_calendar_invite_failed",{httpStatus:403}]]);
 });
 
 // A BU applicant may hold a BC-labelled slot. (lead_id, starts_at) identifies the
