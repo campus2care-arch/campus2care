@@ -7,6 +7,7 @@ import { assertProductionCanaryIdentity } from "./interview-production-canary";
 import { assertLiveTestIdentity, assertProductionVerificationIdentity } from "./interview-production-verification-gate";
 
 import { productionRealEnabled, productionRealConfig, assertProductionBookingIdentity } from "./interview-production-launch";
+import { boundedAbortSignal } from "./interview-abort-timeout";
 
 // Production-real mode is a separate explicit release. Canary-only routes
 // retain their original canary guards and cannot be widened by this adapter.
@@ -64,7 +65,7 @@ export async function verifyLiveCanaryApplicant(
     response = await transport("https://api.notion.com/v1/pages/" + approved.pageId, {
       headers: { Authorization: "Bearer " + token, "Notion-Version": "2022-06-28" },
       cache: "no-store",
-      signal: AbortSignal.timeout(8000),
+      signal: boundedAbortSignal(8000),
     });
   } catch {
     throw new Error("interview_production_notion_unreachable");

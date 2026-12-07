@@ -1,3 +1,4 @@
+import { boundedAbortSignal } from "./interview-abort-timeout";
 import { productionGoogleAccessToken } from "./interview-production-providers";
 
 import { hasRequiredInterviewTeam, type InterviewParticipant } from "./interview-teams";
@@ -15,8 +16,12 @@ export class ProductionCalendarCheckError extends Error {
   constructor(public readonly code: string) { super(code); }
 }
 async function fetchChecked(transport: typeof fetch, url: string, init: RequestInit): Promise<Response> {
-  try { return await transport(url,{...init,cache:"no-store",signal:AbortSignal.timeout(8000)}); }
-  catch { throw new ProductionCalendarCheckError("production_calendar_unreachable"); }
+  try { return await transport(url,{...init,cache:"no-store",signal:boundedAbortSignal(8000)}); }
+  catch (error) {
+    const name = error instanceof Error ? error.name : "unknown";
+    console.error("production_calendar_unreachable", { name });
+    throw new ProductionCalendarCheckError("production_calendar_unreachable");
+  }
 }
 export async function checkProductionCanaryCalendars(
   participants: InterviewParticipant[],

@@ -80,8 +80,18 @@ export async function readInterviewTeams(db: Sql | TransactionSql): Promise<Inte
   return [...teams.values()];
 }
 
-export function teamForSlot(teams: InterviewTeam[], leadId: string, startsAt: string, campus: string) {
-  return teams.find(team => team.leadId === leadId && team.startsAt === startsAt && team.campus === campus);
+/**
+ * A slot is unique on (lead_id, starts_at). Match the slot's campus when it
+ * equals the caller's campus; otherwise accept the single team at that time
+ * so a BU or BC applicant can book a lead opened to both campuses.
+ */
+export function teamForSlot(teams: InterviewTeam[], leadId: string, startsAt: string, campus?: string) {
+  const matches = teams.filter(team => team.leadId === leadId && team.startsAt === startsAt);
+  if (campus) {
+    const exact = matches.find(team => team.campus === campus);
+    if (exact) return exact;
+  }
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 /** Serialize a shadower's withdrawal against an in-flight booking. */

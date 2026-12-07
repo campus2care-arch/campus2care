@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { providerAuthorizationEnabled, providerCredentialDatabase } from "./interview-provider-store";
+import { boundedAbortSignal } from "./interview-abort-timeout";
 
 export type GoogleProvider = "calendar" | "gmail";
 export const PROVIDER_COOKIE = "c2c_interview_provider_grant";
@@ -82,7 +83,7 @@ export function openProviderToken(provider: GoogleProvider, token: { ciphertext:
   return Buffer.concat([decipher.update(token.ciphertext), decipher.final()]).toString("utf8");
 }
 async function providerJson(url: string, init: RequestInit, transport: typeof fetch): Promise<Record<string, unknown>> {
-  const response = await transport(url, { ...init, cache: "no-store", signal: AbortSignal.timeout(10000) });
+  const response = await transport(url, { ...init, cache: "no-store", signal: boundedAbortSignal(10000) });
   if (!response.ok) {
     const failure = await response.json().catch(() => null);
     // Never propagate Google's description, which may contain private details.

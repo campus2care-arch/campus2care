@@ -92,11 +92,11 @@ export async function readLiveInterviewSlots(token:string,reservationId?:string,
   const current=deps.now??new Date();
   const now=current.toISOString();
   const todayEastern=instantToEasternLocal(current).date;
-  const rows=await db<{id:string;lead_id:string;starts_at:Date;display_name:string;
+  const rows=await db<{id:string;lead_id:string;starts_at:Date;campus:"BU"|"BC";display_name:string;
     weekly_capacity_limit:number}[]>`
-    SELECT s.id,s.lead_id,s.starts_at,i.display_name,i.weekly_capacity_limit
+    SELECT s.id,s.lead_id,s.starts_at,s.campus,i.display_name,i.weekly_capacity_limit
     FROM interview.schedule_slot s JOIN interview.interviewer i ON i.id=s.lead_id
-    WHERE s.campus=${inv.campus} AND (s.approved_by='president@campus2care.org'
+    WHERE (s.approved_by='president@campus2care.org'
       OR lower(s.approved_by)=lower(i.workspace_email)
       OR (s.approved_by='ryan.daves@campus2care.org' AND s.campus='BC' AND EXISTS (
         SELECT 1 FROM interview.interviewer owner JOIN interview.schedule_participant participant ON participant.participant_id=owner.id
@@ -135,7 +135,7 @@ export async function readLiveInterviewSlots(token:string,reservationId?:string,
   const slots=[];
   for(const row of rows){
     const start=row.starts_at.toISOString();
-    const team=teamForSlot(teams,row.lead_id,start,inv.campus);
+    const team=teamForSlot(teams,row.lead_id,start,row.campus);
     const participants=team && team.id===row.id ? bookableInterviewParticipants(team) : null;
     if(!participants)continue;
     // Count interviews that still consume this week's capacity. Orphan,

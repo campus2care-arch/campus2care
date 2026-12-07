@@ -1,3 +1,4 @@
+import { boundedAbortSignal } from "./interview-abort-timeout";
 import { googleProviderAccessToken } from "./interview-google-provider-auth";
 import { hasRequiredInterviewTeam } from "./interview-teams";
 
@@ -45,8 +46,10 @@ const digest = (v: string) => createHash("sha256").update(v).digest("hex");
 
 async function send(transport: Transport, url: string, init: RequestInit): Promise<Response> {
   try {
-    return await transport(url, { ...init, cache: "no-store", signal: AbortSignal.timeout(10000) });
-  } catch {
+    return await transport(url, { ...init, cache: "no-store", signal: boundedAbortSignal(10000) });
+  } catch (error) {
+    const name = error instanceof Error ? error.name : "unknown";
+    console.error("production_provider_outcome_unknown", { name });
     throw new ProductionProviderError("production_provider_outcome_unknown", "reconcile_required");
   }
 }
