@@ -12,11 +12,15 @@ import {outreachHistoryLookbackHours} from "./interview-dispatch-policy";
  * Open slots an applicant can book. Matches listing: an active lead with
  * capacity, a founder-approved or lead-published slot, and no shadower
  * required. Send approval is a separate founder manifest and is not decided here.
+ * A slot's stored campus is only its generation label: it is open to every
+ * campus in the lead's allowed_campuses (as the live listing is), so a shared
+ * slot counts toward each campus it serves.
  */
 export const bookableSlotCapacitySql =
-  "SELECT s.campus,count(*)::int AS open FROM interview.schedule_slot s " +
+  "SELECT served.campus,count(*)::int AS open FROM interview.schedule_slot s " +
   "JOIN interview.interviewer i ON i.id=s.lead_id " +
-  "WHERE i.active AND i.weekly_capacity_limit>0 AND s.campus=ANY(i.allowed_campuses) " +
+  "CROSS JOIN LATERAL unnest(i.allowed_campuses) AS served(campus) " +
+  "WHERE i.active AND i.weekly_capacity_limit>0 " +
   "AND s.approved_at IS NOT NULL AND (" +
   "s.approved_by='president@campus2care.org' " +
   "OR lower(s.approved_by)=lower(i.workspace_email) " +
@@ -41,7 +45,7 @@ export const bookableSlotCapacitySql =
   "OR sc.claim_key LIKE 'reschedule:'||replacement.id::text||':participant:%' " +
   "OR sc.claim_key='retired:'||replacement.id::text " +
   "OR sc.claim_key LIKE 'retired:'||replacement.id::text||':participant:%')))) " +
-  "GROUP BY s.campus";
+  "GROUP BY served.campus";
 
 let audienceClient: Sql | undefined;
 /** Independent read-only review connection. Production booking flags stay OFF. */

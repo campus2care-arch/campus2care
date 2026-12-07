@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 type Campus = "BU" | "BC";
-type Slot = { id: string; campus: Campus; startsAt: string; date: string; minute: number; lead: string;
+type Slot = { id: string; campus: Campus; campuses?: Campus[]; reservationCampus?: Campus | null; startsAt: string; date: string; minute: number; lead: string;
   shadowers: string[]; status: "booked" | "open" | "blocked"; reason: string | null;
   reservationId: string | null; applicantPageId: string | null; applicantEmail: string | null;
   reservationStatus: string | null; calendarJobState: string | null; calendarJobErrorCode: string | null;
@@ -79,7 +79,7 @@ export default function SlotTimetable({ campus, applicants = [], onAttendanceCha
       {[...byDay].map(([date, list]) => <div key={date}>
         <h3 className="font-bold">{day(date)}</h3>
         <ul className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{list.map((s) => {
-          const key = s.campus + ":" + (s.applicantPageId ?? "").replaceAll("-", "").toLowerCase();
+          const key = (s.reservationCampus ?? s.campus) + ":" + (s.applicantPageId ?? "").replaceAll("-", "").toLowerCase();
           const applicant = applicantByKey.get(key) ?? applicants.find(a => a.email.toLowerCase() === s.applicantEmail?.toLowerCase());
           const completed = s.attendanceOutcome === "completed" || (s.attendanceOutcome !== "no_show" && applicant?.interviewStatus === "Completed");
           const awaitingCalendar = s.reservationStatus === "calendar_pending";
@@ -87,7 +87,7 @@ export default function SlotTimetable({ campus, applicants = [], onAttendanceCha
           const past = Date.parse(s.startsAt) + 20 * 60_000 <= Date.now();
           return <li key={s.id} className="rounded-lg border border-stone-200 p-3 text-sm">
           <div className="flex items-center justify-between gap-2"><strong>{clock(s.minute)}–{clock(s.minute + 20)}</strong>
-            <span className={"rounded px-2 py-0.5 text-xs font-bold " + (awaitingCalendar ? "bg-amber-100 text-amber-900" : CHIP[s.status])}>{s.campus} · {awaitingCalendar ? "pending" : s.status}</span></div>
+            <span className={"rounded px-2 py-0.5 text-xs font-bold " + (awaitingCalendar ? "bg-amber-100 text-amber-900" : CHIP[s.status])}>{s.status === "booked" ? (s.reservationCampus ?? s.campus) : (s.campuses?.length ? s.campuses.join("/") : s.campus)} · {awaitingCalendar ? "pending" : s.status}</span></div>
           <p className="mt-1">Lead: {s.lead}</p>
           <p className="text-stone-600">Shadower: {s.shadowers.length ? s.shadowers.join(", ") : "none"}</p>
           {s.reservationId && <>

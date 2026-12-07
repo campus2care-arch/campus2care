@@ -8,6 +8,10 @@ export type Campus = "BU" | "BC";
 export type SlotStatus = "booked" | "open" | "blocked";
 export type TimetableSlot = {
   id: string; campus: Campus; startsAt: string; date: string; minute: number;
+  /** Campuses that can book this slot: the lead's allowed campuses. `campus` is only the generation label. */
+  campuses: Campus[];
+  /** Campus of the active booking, which can differ from the slot label. */
+  reservationCampus: Campus | null;
   lead: string; shadowers: string[]; status: SlotStatus; reason: string | null;
   reservationId: string | null; applicantPageId: string | null;
   applicantEmail: string | null; reservationStatus: string | null;
@@ -29,13 +33,15 @@ export async function readSlotTimetable(campus: Campus | "ALL", weekStart: strin
   const from = easternLocalToInstant(weekStart, 0).toISOString();
   const next = new Date(weekStart + "T12:00:00Z"); next.setUTCDate(next.getUTCDate() + 7);
   const to = easternLocalToInstant(next.toISOString().slice(0, 10), 0).toISOString();
-  const rows = await db<{ id: string; campus: Campus; starts_at: Date; lead: string; lead_active: boolean;
+  const rows = await db<{ id: string; campus: Campus; campuses: Campus[] | null; reservation_campus: Campus | null;
+    starts_at: Date; lead: string; lead_active: boolean;
     shadowers: string[] | null; booked: boolean; claimed: boolean;
     reservation_id: string | null; applicant_page_id: string | null;
     applicant_email: string | null; reservation_status: string | null;
     calendar_job_state: string | null; calendar_job_error_code: string | null;
     attendance_outcome: string | null; attendance_at: Date | null }[]>`
-    SELECT s.id, s.campus, s.starts_at, l.display_name AS lead, (l.active AND l.weekly_capacity_limit > 0
+    SELECT s.id, s.campus, l.allowed_campuses AS campuses, b.campus AS reservation_campus,
+      s.starts_at, l.display_name AS lead, (l.active AND l.weekly_capacity_limit > 0
         AND s.campus = ANY(l.allowed_campuses) AND l.removed_at IS NULL) AS lead_active,
       (SELECT array_agg(i.display_name ORDER BY i.display_name) FROM interview.schedule_participant p
         JOIN interview.interviewer i ON i.id = p.participant_id WHERE p.slot_id = s.id AND p.role = 'shadow') AS shadowers,
@@ -48,7 +54,7 @@ export async function readSlotTimetable(campus: Campus | "ALL", weekStart: strin
           tstzrange(s.starts_at, s.starts_at + interval '20 minutes', '[)')) AS claimed
     FROM interview.schedule_slot s JOIN interview.interviewer l ON l.id = s.lead_id
     LEFT JOIN LATERAL (
-      SELECT r.id, r.notion_page_id, r.invitation_id, r.status
+      SELECT r.id, r.campus, r.notion_page_id, r.invitation_id, r.status
       FROM interview.reservation r
       WHERE r.interviewer_id = s.lead_id AND r.starts_at = s.starts_at
         AND r.status = ANY(${ACTIVE}::text[])
@@ -71,7 +77,8 @@ export async function readSlotTimetable(campus: Campus | "ALL", weekStart: strin
       ORDER BY e.id DESC LIMIT 1
     ) a ON TRUE
     WHERE s.approved_by IS NOT NULL AND s.starts_at >= ${from}::timestamptz AND s.starts_at < ${to}::timestamptz
-      AND (${campus} = 'ALL' OR s.campus = ${campus})
+      -- A slot is offered to every campus its lead allows (matches the live listing).
+      AND (${campus} = 'ALL' OR ${campus} = ANY(l.allowed_campuses))
     ORDER BY s.starts_at, s.campus, l.display_name`;
   const now = Date.now();
   return rows.map((r) => {
@@ -82,7 +89,9 @@ export async function readSlotTimetable(campus: Campus | "ALL", weekStart: strin
     else if (r.claimed) { status = "blocked"; reason = "team member already booked at this time"; }
     else if (!r.lead_active) { status = "blocked"; reason = "lead is not active"; }
     else if (r.starts_at.getTime() <= now + 30 * 60000) { status = "blocked"; reason = "in the past"; }
-    return { id: r.id, campus: r.campus, startsAt: r.starts_at.toISOString(), date: local.date, minute: local.minute,
+    const campuses = (r.campuses ?? []).filter((c): c is Campus => c === "BU" || c === "BC");
+    return { id: r.id, campus: r.campus, campuses: campuses.length ? campuses : [r.campus],
+      reservationCampus: r.reservation_campus, startsAt: r.starts_at.toISOString(), date: local.date, minute: local.minute,
       lead: r.lead, shadowers, status, reason,
       reservationId: r.reservation_id, applicantPageId: r.applicant_page_id,
       applicantEmail: r.applicant_email, reservationStatus: r.reservation_status,
