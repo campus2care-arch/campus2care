@@ -248,7 +248,7 @@ async function reserveProductionSlot(
       }
       const slots=await tx<{id:string}[]>`
         SELECT id FROM interview.schedule_slot
-        WHERE lead_id=${input.interviewerId} AND campus=${invite.campus}
+        WHERE lead_id=${input.interviewerId}
           AND starts_at=${start.toISOString()}::timestamptz
           AND (approved_by='president@campus2care.org'
             OR lower(approved_by)=lower(${lead.workspace_email})
