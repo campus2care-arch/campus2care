@@ -1,7 +1,6 @@
 import {
   campusDisplayName,
   isScoped,
-  researchTileDetail,
   scopedBannerCopy,
   wantsMetric,
   type BannerMetrics,
@@ -37,6 +36,12 @@ function applyScopePresentation(html: string, scope: JarvisScope): string {
       `id="campus-volunteer-breakdown">${campusDisplayName(scope.campus)}`,
     );
   }
+  if (scope.campus && wantsMetric(scope, "research")) {
+    next = next.replace(
+      'id="research-detail">Submitted or approved on the training assignment',
+      `id="research-detail">${campusDisplayName(scope.campus)} · submitted or approved`,
+    );
+  }
   return next;
 }
 
@@ -54,14 +59,10 @@ function injectCounts(html: string, metrics: BannerMetrics, scope: JarvisScope):
     next = next.replace(`data-metric="${field}">—`, `data-metric="${field}">${value}`);
   }
   if (wantsMetric(scope, "research") && metrics.research) {
-    const research = metrics.research;
-    next = next
-      .replace('data-metric="researchCompleted">—', `data-metric="researchCompleted">${research.completed}`)
-      .replace('id="research-total">—', `id="research-total">${research.total}`)
-      .replace(
-        'id="research-detail">Roster and assignment progress',
-        `id="research-detail">${researchTileDetail(research)}`,
-      );
+    next = next.replace(
+      'data-metric="researchCompleted">—',
+      `data-metric="researchCompleted">${metrics.research.completed}`,
+    );
   }
   return next;
 }
