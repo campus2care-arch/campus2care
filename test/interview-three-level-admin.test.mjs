@@ -69,7 +69,8 @@ test("sessions: missing, tampered, foreign-domain and expired sessions are rejec
   const [body,sig]=good.split(".");
   const forged=Buffer.from(JSON.stringify({v:1,email:ANDREW,expiresAt:Math.floor(Date.now()/1000)+3600})).toString("base64url");
   assert.equal(auth.validateSession(forged+"."+sig),null,"swapping the payload to the founder breaks the signature");
-  assert.equal(auth.validateSession(body+".x"+sig.slice(1)),null);
+  const flipped=(sig[0]==="A"?"B":"A")+sig.slice(1);
+  assert.equal(auth.validateSession(body+"."+flipped),null,"changing the signature is rejected");
   assert.throws(()=>auth.makeSession("meghan.kelly@gmail.com"));
   assert.equal(auth.validateSession(auth.makeSession(MEGHAN,Date.now()-9*3600e3)),null,"8h sessions expire");
 });
