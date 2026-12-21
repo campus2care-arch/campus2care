@@ -15,7 +15,7 @@ type View = "needing" | "eligible" | "awaiting" | "history" | "scheduled" | "no_
 const fmt = (iso: string | null) => iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "America/New_York" }) : "—";
 const ERRORS: Record<string, string> = {
   audience_review_disabled: "Live applicant data is switched off (INTERVIEW_PRODUCTION_APPLICANT_REVIEW_ENABLED). Interviewer tools below still work.",
-  founder_access_required: "Sign in as president@campus2care.org to see applicant data.",
+  founder_access_required: "Sign in as president@campus2care.org or ryan.daves@campus2care.org to see applicant data.",
 };
 
 /** Hands the chosen applicants to the approval panel below; nothing is sent from here. */

@@ -29,7 +29,8 @@ export default function InterviewerRoster({ lockedCampus, viewerEmail }: { locke
   const weeks = useMemo(() => mondays(), []);
   const [chosenCampus, setCampus] = useState<Campus>("BC");
   const campus = lockedCampus ?? chosenCampus;
-  const signOff = lockedCampus ? "The Campus2Care interview team" : "Andrew";
+  const signOff = lockedCampus ? "The Campus2Care interview team"
+    : viewerEmail === "ryan.daves@campus2care.org" ? "Ryan" : "Andrew";
   const [week, setWeek] = useState(weeks[1]);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [lines, setLines] = useState("");

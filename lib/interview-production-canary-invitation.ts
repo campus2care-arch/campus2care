@@ -6,6 +6,7 @@ import {
 } from "./interview-production-verification-gate";
 import { productionRealEnabled } from "./interview-production-launch";
 import { productionInterviewDatabase } from "./interview-production-db";
+import { isFounderEmail } from "./interview-founder";
 
 import { verifyLiveCanaryApplicant } from "./interview-production-notion";
 import type { Campus } from "./interview-notion-contract";
@@ -22,6 +23,8 @@ type Dependencies = {
   db?: Sql;
   verifyApplicant?: typeof verifyLiveCanaryApplicant;
   now?: number;
+  /** Authenticated founder. Omitted only for callers that have not been given a session. */
+  actor?: string;
 };
 const HOUR = 60 * 60 * 1000;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -34,6 +37,8 @@ const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 export async function issueProductionCanaryInvitation(
   input: Request, deps: Dependencies = {},
 ) {
+  const actor = (deps.actor ?? "president@campus2care.org").trim().toLowerCase();
+  if (!isFounderEmail(actor)) throw new ProductionCanaryInvitationError("founder_access_required", 403);
   // After the live release the pre-launch canary gate (which requires write flags OFF)
   // no longer applies; only the two fixed system-test records may be issued.
   const live = productionRealEnabled();
@@ -91,7 +96,7 @@ export async function issueProductionCanaryInvitation(
       VALUES (${id},${identity.email})`;
     await tx`INSERT INTO interview.audit_event
       (actor_ref,action,object_type,object_id,outcome,metadata)
-      VALUES ('president@campus2care.org',${live?'issue_live_test_invitation':'issue_production_canary_invitation'},
+      VALUES (${actor},${live?'issue_live_test_invitation':'issue_production_canary_invitation'},
         'invitation',${id},'issued',${tx.json({campus:identity.campus})})`;
   });
 

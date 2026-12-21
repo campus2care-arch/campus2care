@@ -1,5 +1,6 @@
 import {NextRequest,NextResponse} from "next/server";
 import {staffFromRequest,interviewBaseOrigin} from "../../../../../lib/interview-auth";
+import {isFounderEmail,isFounderIdentity} from "../../../../../lib/interview-founder";
 import {productionInterviewDatabase} from "../../../../../lib/interview-production-db";
 import {applicantCampaignSendingAuthorized,queueApprovedApplicantCampaign} from "../../../../../lib/interview-production-campaign-queue";
 import {campaignSendLog,processProductionCampaignOutbox} from "../../../../../lib/interview-production-campaign-mail";
@@ -16,7 +17,7 @@ const reply=(status:number,data:object)=>NextResponse.json(data,{status,headers}
 export async function POST(request:NextRequest) {
   if(process.env.VERCEL_ENV!=="production")return reply(404,{ok:false,error:"production_only"});
   const staff=staffFromRequest(request);
-  if(staff?.role!=="admin"||staff.email!=="president@campus2care.org")
+  if(!isFounderIdentity(staff))
     return reply(403,{ok:false,error:"founder_access_required"});
   if(request.headers.get("origin")!==interviewBaseOrigin(request)||
      !request.headers.get("content-type")?.startsWith("application/json"))
@@ -36,7 +37,7 @@ export async function POST(request:NextRequest) {
       "SELECT state,expires_at,approved_by FROM interview.applicant_campaign_manifest WHERE run_key=$1",
       [runKey]);
     const manifest=records[0];
-    if(!manifest||manifest.approved_by!=="president@campus2care.org"||
+    if(!manifest||!isFounderEmail(manifest.approved_by)||
       manifest.expires_at.getTime()<=Date.now()||
       !["approved","running"].includes(manifest.state))
       return reply(409,{ok:false,error:"campaign_not_approved_or_expired"});

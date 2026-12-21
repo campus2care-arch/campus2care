@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual, createPublicKey, verify } from "node:crypto";
 import type { NextRequest } from "next/server";
+import { isFounderEmail } from "./interview-founder";
 
 export const SESSION_COOKIE = "c2c_interview_session";
 export const GOOGLE_STATE_COOKIE = "c2c_interview_oauth_state";
@@ -18,18 +19,19 @@ const configuredEmails = (value: string | undefined) =>
   new Set((value ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean));
 
 /**
- * Approved chapter admins before INTERVIEW_CHAPTER_ADMINS is configured: Ryan Daves (BC Chapter President,
- * CHAT-163/171) and Meghan Kelly (BU Chapter President, CHAT-172/173). Each manages only their own team.
+ * Approved chapter admins before INTERVIEW_CHAPTER_ADMINS is configured.
+ * Meghan Kelly (BU Chapter President, CHAT-172/173) manages only her own team.
+ * Ryan Daves is a founder-equivalent admin, not a single-campus chapter admin.
  */
-const DEFAULT_CHAPTER_ADMINS = "ryan.daves@campus2care.org=BC,meghan.kelly@campus2care.org=BU";
+const DEFAULT_CHAPTER_ADMINS = "meghan.kelly@campus2care.org=BU";
 
 /**
  * Chapter admin registry: INTERVIEW_CHAPTER_ADMINS="person@campus2care.org=BC,other@campus2care.org=BU".
- * Malformed entries are ignored. The founder account can never be a chapter admin.
+ * Malformed entries are ignored. Founder-equivalent accounts can never be chapter admins.
  */
 export function chapterAdminCampus(email: string): ChapterCampus | null {
   const normalized = email.trim().toLowerCase();
-  if (!normalized.endsWith("@campus2care.org") || normalized === "president@campus2care.org") return null;
+  if (!normalized.endsWith("@campus2care.org") || isFounderEmail(normalized)) return null;
   for (const entry of (process.env.INTERVIEW_CHAPTER_ADMINS ?? DEFAULT_CHAPTER_ADMINS).split(",")) {
     const [who, campus] = entry.split("=").map((s) => s.trim());
     if (who?.toLowerCase() === normalized && (campus === "BU" || campus === "BC")) return campus;
@@ -40,12 +42,11 @@ export function chapterAdminCampus(email: string): ChapterCampus | null {
 export function authorizedRole(email: string): StaffIdentity["role"] | null {
   const normalized = email.trim().toLowerCase();
   if (!normalized.endsWith("@campus2care.org")) return null;
+  // Founder-equivalent accounts hold the admin role even if a chapter registry also lists them.
+  // "admin" is that role, so INTERVIEW_ADMIN_EMAILS can never mint it.
+  if (isFounderEmail(normalized)) return "admin";
   // Chapter leadership cannot inherit founder privileges from the admin allowlist.
   if (chapterAdminCampus(normalized)) return "chapter_admin";
-  // "admin" is the founder role and many routes treat it as such, so it is never granted by
-  // configuration: other addresses in INTERVIEW_ADMIN_EMAILS (e.g. a chapter admin dropped from
-  // INTERVIEW_CHAPTER_ADMINS) get no admin rights.
-  if (normalized === "president@campus2care.org") return "admin";
   if (configuredEmails(process.env.INTERVIEW_EA_EMAILS).has(normalized)) return "ea";
   return null;
 }

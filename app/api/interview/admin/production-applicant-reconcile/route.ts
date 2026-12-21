@@ -1,5 +1,6 @@
 import {NextRequest,NextResponse} from "next/server";
 import {staffFromRequest,interviewBaseOrigin} from "../../../../../lib/interview-auth";
+import {isFounderIdentity} from "../../../../../lib/interview-founder";
 import {requireProductionAudienceReview} from "../../../../../lib/interview-production-applicant-review";
 import {productionAudienceReviewDatabase} from "../../../../../lib/interview-production-audience-facts";
 
@@ -13,7 +14,7 @@ const reply=(status:number,data:object)=>NextResponse.json(data,{status,headers}
 export async function POST(request:NextRequest){
   if(process.env.VERCEL_ENV!=="production")return reply(404,{ok:false,error:"production_only"});
   const staff=staffFromRequest(request);
-  if(staff?.role!=="admin"||staff.email!=="president@campus2care.org")
+  if(!staff||!isFounderIdentity(staff))
     return reply(403,{ok:false,error:"founder_access_required"});
   if(request.headers.get("origin")!==interviewBaseOrigin(request)||
      !request.headers.get("content-type")?.startsWith("application/json"))

@@ -44,7 +44,7 @@ export default async function InterviewAdminPage() {
       <header><p className="text-xs font-black uppercase tracking-widest text-[#b3131b]">Campus2Care</p>
         <h1 className="text-3xl font-black">Interview dashboard</h1></header>
       {interviewStaffEnabled() && <FounderConsole />}
-      {interviewStaffEnabled() ? <InterviewerRoster /> :
+      {interviewStaffEnabled() ? <InterviewerRoster viewerEmail={session.email} /> :
         <section className="rounded-2xl border border-amber-300 bg-amber-50 p-6">Interviewer management is switched off (INTERVIEW_PRODUCTION_STAFF_ENABLED).</section>}
       <FounderApplicantCampaigns enabled={process.env.INTERVIEW_PRODUCTION_APPLICANT_REVIEW_ENABLED === "true"} />
       <details className="rounded-2xl border border-stone-200 bg-white p-4">
@@ -57,7 +57,7 @@ export default async function InterviewAdminPage() {
     </main>;
   }
   return <>
-    <div className="mx-auto max-w-6xl px-4 pt-8 sm:px-8"><InterviewerRoster /></div>
+    <div className="mx-auto max-w-6xl px-4 pt-8 sm:px-8"><InterviewerRoster viewerEmail={session.email} /></div>
     <InterviewReadinessDashboard />
     <div className="mx-auto max-w-6xl px-4 pb-12 sm:px-8"><FounderApplicantCampaigns previewOnly /></div>
   </>;

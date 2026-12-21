@@ -52,7 +52,7 @@ function errorLabel(code:string){
     campaign_run_already_approved:"This campaign already has an approved batch. Refresh campaign status before proceeding.",
     campaign_approval_unavailable:"Approval service unavailable. Do not repeat approval until status has been checked.",
     campaign_cancel_requires_unsent_batch:"This campaign has already started processing. Disable sends and reconcile its status instead.",
-    founder_access_required:"Sign in using president@campus2care.org to review the applicant audience.",
+    founder_access_required:"Sign in with a founder account (president@campus2care.org or ryan.daves@campus2care.org) to review the applicant audience.",
     campaign_exceeds_bu_capacity:"More BU applicants selected than open BU interview slots can support. Remove some or add slots.",
     campaign_exceeds_bc_capacity:"More BC applicants selected than open BC interview slots can support. Remove some or add slots.",
     campaign_send_unavailable_or_not_authorized:"Sending is not yet authorized by the production release gates, or the sender is unavailable. No unconfirmed retry will be performed.",

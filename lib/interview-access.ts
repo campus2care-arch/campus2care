@@ -1,11 +1,12 @@
 import type { ChapterCampus, StaffIdentity } from "./interview-auth";
 import type { RosterMember } from "./interview-staff-db";
+import { isFounderIdentity } from "./interview-founder";
 
-export const FOUNDER_EMAIL = "president@campus2care.org";
+export { FOUNDER_EMAIL } from "./interview-founder";
 
-/** Founder = the founder account holding the admin role. Founder-only security and system controls stay here. */
+/** Founder-equivalent account holding the admin role. Founder-only controls stay here. */
 export function isFounder(staff: StaffIdentity | null | undefined): boolean {
-  return staff?.role === "admin" && staff.email === FOUNDER_EMAIL;
+  return isFounderIdentity(staff);
 }
 
 /** Chapter admins (Chapter Admin / Interview Team Manager) share the founder's scheduling view for one campus. */
@@ -25,16 +26,16 @@ export function canUseSchedulingDashboard(staff: StaffIdentity | null | undefine
 export type ChapterContext = { campus: ChapterCampus; email: string; leadId: string };
 
 /**
- * The registry alone is not enough: a chapter admin is live only while still an active lead of
- * exactly their chapter on the interviewer roster. Removing them from the roster, or changing
- * their campus or role, revokes the chapter dashboard on the next request.
+ * The registry alone is not enough: a chapter admin is live only while still an active lead
+ * whose roster includes their chapter. An extra campus does not revoke the chapter. Removing
+ * them, dropping their chapter, or changing their role does, on the next request.
  */
 export async function chapterContext(staff: StaffIdentity | null | undefined,
   lookup: (email: string) => Promise<RosterMember | null>): Promise<ChapterContext | null> {
   const campus = chapterOf(staff);
   if (!campus || !staff) return null;
   const member = await lookup(staff.email);
-  if (!member || member.teamRole !== "lead" || member.campuses.length !== 1 || member.campuses[0] !== campus) return null;
+  if (!member || member.teamRole !== "lead" || !member.campuses.includes(campus)) return null;
   return { campus, email: staff.email, leadId: member.id };
 }
 

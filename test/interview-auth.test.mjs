@@ -1,14 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createSign, generateKeyPairSync } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import ts from "typescript";
+import { loadInterviewModule } from "./interview-test-loader.mjs";
 
-const source = await readFile(new URL("../lib/interview-auth.ts", import.meta.url), "utf8");
-const compiled = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-}).outputText;
-const auth = await import("data:text/javascript;base64," + Buffer.from(compiled).toString("base64"));
+const auth = loadInterviewModule("interview-auth");
+const founder = loadInterviewModule("interview-founder");
 const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const previousFetch = globalThis.fetch;
 
@@ -36,20 +32,42 @@ test("Workspace access is an explicit EA/admin allowlist, not the whole organiza
   assert.equal(auth.authorizedRole("test.ea@gmail.com"), null);
 });
 
-test("BC chapter president has a scoped role, not inherited admin access", () => {
-  const before = process.env.INTERVIEW_ADMIN_EMAILS;
+test("Ryan Daves is a founder-equivalent admin, not a chapter admin the allowlist can mint", () => {
+  const beforeAdmin = process.env.INTERVIEW_ADMIN_EMAILS;
+  const beforeFounder = process.env.INTERVIEW_FOUNDER_EMAILS;
+  const beforeChapter = process.env.INTERVIEW_CHAPTER_ADMINS;
   try {
     process.env.INTERVIEW_ADMIN_EMAILS = "ryan.daves@campus2care.org";
-    assert.equal(auth.authorizedRole("RYAN.DAVES@CAMPUS2CARE.ORG"), "chapter_admin");
+    process.env.INTERVIEW_CHAPTER_ADMINS = "ryan.daves@campus2care.org=BC";
+    delete process.env.INTERVIEW_FOUNDER_EMAILS;
+    assert.equal(auth.authorizedRole("RYAN.DAVES@CAMPUS2CARE.ORG"), "admin");
+    assert.equal(auth.chapterAdminCampus("ryan.daves@campus2care.org"), null);
     assert.equal(auth.authorizedRole("president@campus2care.org"), "admin");
+    assert.deepEqual(founder.founderEmails(), [
+      "president@campus2care.org", "ryan.daves@campus2care.org",
+    ]);
+    process.env.INTERVIEW_FOUNDER_EMAILS = "extra.founder@campus2care.org, not-an-email, outsider@gmail.com";
+    assert.deepEqual(founder.founderEmails(), [
+      "president@campus2care.org", "ryan.daves@campus2care.org", "extra.founder@campus2care.org",
+    ]);
+    assert.equal(auth.authorizedRole("extra.founder@campus2care.org"), "admin");
+    assert.equal(auth.authorizedRole("outsider@gmail.com"), null);
     process.env.INTERVIEW_AUTH_SECRET = "local-test-only-" + "x".repeat(64);
-    const session = auth.makeSession("ryan.daves@campus2care.org", now);
+    const session = auth.makeSession("Ryan.Daves@Campus2Care.org", now);
     assert.deepEqual(auth.validateSession(session, now), {
-      email: "ryan.daves@campus2care.org", role: "chapter_admin", campus: "BC",
+      email: "ryan.daves@campus2care.org", role: "admin",
     });
+    assert.equal(auth.authorizedRole("meghan.kelly@campus2care.org"), null, "chapter registry replaced the default");
+    delete process.env.INTERVIEW_CHAPTER_ADMINS;
+    assert.equal(auth.authorizedRole("meghan.kelly@campus2care.org"), "chapter_admin");
+    assert.equal(auth.chapterAdminCampus("meghan.kelly@campus2care.org"), "BU");
   } finally {
-    if (before === undefined) delete process.env.INTERVIEW_ADMIN_EMAILS;
-    else process.env.INTERVIEW_ADMIN_EMAILS = before;
+    if (beforeAdmin === undefined) delete process.env.INTERVIEW_ADMIN_EMAILS;
+    else process.env.INTERVIEW_ADMIN_EMAILS = beforeAdmin;
+    if (beforeFounder === undefined) delete process.env.INTERVIEW_FOUNDER_EMAILS;
+    else process.env.INTERVIEW_FOUNDER_EMAILS = beforeFounder;
+    if (beforeChapter === undefined) delete process.env.INTERVIEW_CHAPTER_ADMINS;
+    else process.env.INTERVIEW_CHAPTER_ADMINS = beforeChapter;
   }
 });
 

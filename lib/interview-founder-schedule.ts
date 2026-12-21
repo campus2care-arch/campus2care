@@ -1,4 +1,5 @@
 import { authorizedRole } from "./interview-auth";
+import { founderEmails, isFounderEmail } from "./interview-founder";
 import { interviewDatabase } from "./interview-db";
 import { instantToEasternLocal, easternLocalToInstant } from "./interview-timezone";
 export type FounderShiftEdit={slotId:string;revision:string;startsAt:string;leadEmail:string;shadowEmails:string[]};
@@ -14,11 +15,11 @@ export function validateFounderShiftEdit(raw:unknown):FounderShiftEdit {
 }
 /** Founder-only edits never mutate a booked slot, reservation, or external event. */
 export async function correctFounderShift(raw:unknown,actor:string){
- if(actor!=="president@campus2care.org"||process.env.VERCEL_ENV!=="preview")throw Error("founder_access_required");
+ if(!isFounderEmail(actor)||process.env.VERCEL_ENV!=="preview")throw Error("founder_access_required");
  const input=validateFounderShiftEdit(raw);
  return interviewDatabase().begin(async tx=>{
   const rows=await tx<{id:string;lead_id:string;starts_at:Date;campus:string;revision:string;approved_by:string|null}[]>`SELECT id,lead_id,starts_at,campus,revision::text AS revision,approved_by FROM interview.schedule_slot WHERE id=${input.slotId} FOR UPDATE`;
-  const slot=rows[0];if(!slot||slot.approved_by!==actor)throw Error("founder_shift_not_found");
+  const slot=rows[0];if(!slot||!isFounderEmail(slot.approved_by))throw Error("founder_shift_not_found");
   if(slot.revision!==input.revision)throw Error("shift_modified_elsewhere");
   const old=await tx<{participant_id:string}[]>`SELECT participant_id FROM interview.schedule_participant WHERE slot_id=${slot.id}`;
   const emails=[input.leadEmail,...input.shadowEmails];
@@ -43,7 +44,7 @@ export async function correctFounderShift(raw:unknown,actor:string){
   for(const person of staff){
    const times=await tx<{date:string;minute:number}[]>`SELECT to_char(s.starts_at AT TIME ZONE 'America/New_York','YYYY-MM-DD') AS date,
      (extract(hour FROM s.starts_at AT TIME ZONE 'America/New_York')*60+extract(minute FROM s.starts_at AT TIME ZONE 'America/New_York'))::int AS minute
-     FROM interview.schedule_slot s JOIN interview.schedule_participant p ON p.slot_id=s.id WHERE p.participant_id=${person.id} AND s.approved_by=${actor}
+     FROM interview.schedule_slot s JOIN interview.schedule_participant p ON p.slot_id=s.id WHERE p.participant_id=${person.id} AND lower(s.approved_by)=ANY(${founderEmails()}::text[])
      AND (s.starts_at AT TIME ZONE 'America/New_York')::date BETWEEN date '2026-11-02' AND date '2026-11-08' ORDER BY s.starts_at`;
    const days=new Map<string,{startMinute:number;endMinute:number}[]>();for(const time of times){const windows=days.get(time.date)??[];windows.push({startMinute:time.minute,endMinute:time.minute+20});days.set(time.date,windows);}
    const overrides=[...days].map(([date,windows])=>({date,kind:'replace',windows}));

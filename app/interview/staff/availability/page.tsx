@@ -83,7 +83,7 @@ export default function StaffAvailabilityPage() {
   const [actingFor] = useState(() => typeof window === "undefined" ? ""
     : (new URLSearchParams(window.location.search).get("as") ?? "").trim().toLowerCase());
   const [onBehalf, setOnBehalf] = useState(false);
-  const founderManaged = approvalSource === "founder" && !(email === "ryan.daves@campus2care.org" && role === "chapter_admin" && !onBehalf);
+  const founderManaged = approvalSource === "founder" && !(email === "ryan.daves@campus2care.org" && (role === "admin" || role === "chapter_admin") && !onBehalf);
 
   useEffect(() => {
     let active = true;

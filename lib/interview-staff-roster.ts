@@ -1,6 +1,7 @@
 import type { Sql, TransactionSql } from "postgres";
 import { interviewStaffDatabase } from "./interview-staff-db";
 import { chapterAdminCampus } from "./interview-auth";
+import { isFounderEmail } from "./interview-founder";
 import { buildInterviewSlots, type WeeklyConfirmation, type WeeklyWindows } from "./interview-availability";
 import { resolveStandingWindows } from "./interview-standing-hours";
 
@@ -9,7 +10,6 @@ export type TeamRole = "lead" | "shadow";
 export type RosterInput = { name: string; email: string; campus: Campus; teamRole: TeamRole; leadEmail?: string | null };
 
 const workspaceEmail = /^[a-z0-9._%+-]+@campus2care\.org$/;
-const FOUNDER = "president@campus2care.org";
 /** Leads get bookable capacity; the founder can change it later. Shadowers never host alone. */
 export const DEFAULT_LEAD_WEEKLY_CAPACITY = 10;
 
@@ -108,14 +108,15 @@ export type ChapterScope = { campus: Campus; email: string; leadId: string };
 /** Checked inside the write transaction, so a concurrent reassignment cannot slip past it. */
 async function assertChapterTargets(tx: TransactionSql, emails: string[], chapter: ChapterScope) {
   for (const email of emails) {
-    if (email === FOUNDER || email === chapter.email || chapterAdminCampus(email)) throw new RosterError("outside_chapter_scope");
+    if (isFounderEmail(email) || email === chapter.email || chapterAdminCampus(email)) throw new RosterError("outside_chapter_scope");
   }
   const rows = await tx<{ email: string; allowed_campuses: Campus[]; lead_interviewer_id: string | null }[]>`
     SELECT lower(workspace_email) AS email, allowed_campuses, lead_interviewer_id FROM interview.interviewer
     WHERE lower(workspace_email) = ANY(${emails}::text[]) FOR UPDATE`;
   for (const row of rows) {
-    if (row.allowed_campuses.length !== 1 || row.allowed_campuses[0] !== chapter.campus ||
-        row.lead_interviewer_id !== chapter.leadId) {
+    // A shadow or lead may interview on both campuses. Chapter scope requires the
+    // chapter campus and this lead, not an exclusive single-campus row.
+    if (!row.allowed_campuses.includes(chapter.campus) || row.lead_interviewer_id !== chapter.leadId) {
       throw new RosterError("outside_chapter_scope");
     }
   }
@@ -133,7 +134,7 @@ export async function upsertRoster(people: RosterInput[], actor: string, db: Sql
   return db.begin(async (tx) => {
     if (chapter) await assertChapterTargets(tx, people.map((p) => p.email), chapter);
     for (const p of people) {
-      if (p.email === FOUNDER && p.teamRole !== "lead") throw new RosterError("founder_must_stay_lead");
+      if (isFounderEmail(p.email) && p.teamRole !== "lead") throw new RosterError("founder_must_stay_lead");
       await tx`INSERT INTO interview.interviewer (workspace_email, display_name, active, allowed_campuses,
           weekly_capacity_limit, team_role, staff_access)
         VALUES (${p.email}, ${p.name}, ${p.teamRole === "lead"}, ${[p.campus]}::text[],
@@ -168,7 +169,7 @@ export async function upsertRoster(people: RosterInput[], actor: string, db: Sql
 export async function removeFromRoster(email: string, actor: string, db: Sql = interviewStaffDatabase(),
   chapter?: ChapterScope) {
   const normalized = email.trim().toLowerCase();
-  if (normalized === FOUNDER) throw new RosterError("founder_cannot_be_removed");
+  if (isFounderEmail(normalized)) throw new RosterError("founder_cannot_be_removed");
   return db.begin(async (tx) => {
     if (chapter) {
       await assertChapterTargets(tx, [normalized], chapter);
@@ -192,7 +193,7 @@ export async function markRosterInvited(emails: string[], db: Sql = interviewSta
   const rows = chapter
     ? await db`UPDATE interview.interviewer SET invited_at = now()
       WHERE lower(workspace_email) = ANY(${list}::text[]) AND staff_access AND removed_at IS NULL
-        AND allowed_campuses = ARRAY[${chapter.campus}]::text[] AND lead_interviewer_id = ${chapter.leadId} RETURNING id`
+        AND ${chapter.campus} = ANY(allowed_campuses) AND lead_interviewer_id = ${chapter.leadId} RETURNING id`
     : await db`UPDATE interview.interviewer SET invited_at = now()
     WHERE lower(workspace_email) = ANY(${list}::text[]) AND staff_access AND removed_at IS NULL RETURNING id`;
   return { marked: rows.length };

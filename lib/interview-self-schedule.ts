@@ -3,9 +3,9 @@ import { buildInterviewSlots, type WeeklyConfirmation, type WeeklyWindows } from
 import { resolveStandingWindows } from "./interview-standing-hours";
 import { easternLocalToInstant, isNextDayOrLaterInEasternTime } from "./interview-timezone";
 import { interviewWeekChoices } from "./interview-week-choice";
+import { isFounderEmail } from "./interview-founder";
 
 export const RYAN_EMAIL = "ryan.daves@campus2care.org";
-const PRESIDENT = "president@campus2care.org";
 
 export type SchedulePublication = {
   created: number;
@@ -17,11 +17,11 @@ export type SchedulePublication = {
 
 /**
  * Unlocks editing a founder-managed week, and only for Ryan acting on himself.
- * Confirming hours publishes slots for every active lead; this flag does not
- * decide who may publish.
+ * His founder role and the older chapter-admin role both qualify. Confirming
+ * hours publishes slots for every active lead; this flag does not decide who may publish.
  */
 export function canPublishOwnSchedule(email: string, role: string, onBehalf: boolean) {
-  return email === RYAN_EMAIL && role === "chapter_admin" && !onBehalf;
+  return email === RYAN_EMAIL && !onBehalf && (role === "admin" || role === "chapter_admin");
 }
 
 export class BookingWarning extends Error {
@@ -263,7 +263,7 @@ export async function publishOwnSchedule(
       result.created++;
       await tx`INSERT INTO interview.schedule_participant (slot_id, participant_id, role)
         VALUES (${slot.id}, ${lead.id}, 'lead')`;
-    } else if ((slot.approved_by ?? "").toLowerCase() !== PRESIDENT) {
+    } else if (!isFounderEmail(slot.approved_by)) {
       await tx`UPDATE interview.schedule_slot
         SET approved_by = ${lead.workspace_email}, approved_at = now(), revision = revision + 1
         WHERE id = ${slot.id} AND lead_id = ${lead.id}`;
@@ -293,7 +293,7 @@ export async function publishOwnSchedule(
         RETURNING participant_id`;
       if (inserted.length) { result.attached++; changed = true; }
     }
-    if (changed && (slot.approved_by ?? "").toLowerCase() === PRESIDENT) {
+    if (changed && isFounderEmail(slot.approved_by)) {
       await tx`UPDATE interview.schedule_slot SET revision = revision + 1 WHERE id = ${slot.id}`;
     }
   }

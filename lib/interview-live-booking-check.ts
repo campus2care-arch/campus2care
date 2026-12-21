@@ -100,9 +100,9 @@ export async function liveBookingStatus(db: Sql = productionInterviewDatabase(),
 }
 
 /** Founder-only: a booking link for the fixed BU or BC system-test record. Sends nothing. */
-export async function issueLiveTestBookingLink(campus: Campus, origin: string) {
+export async function issueLiveTestBookingLink(campus: Campus, origin: string, actor?: string) {
   const fixture = liveTestFixture(campus);
-  const issued = await issueProductionCanaryInvitation(fixture);
+  const issued = await issueProductionCanaryInvitation(fixture, actor ? { actor } : {});
   return { campus, testEmail: fixture.email, expiresAt: issued.expiresAt,
     bookingLink: origin + "/interview#token=" + encodeURIComponent(issued.invitationToken) };
 }

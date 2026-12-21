@@ -52,10 +52,11 @@ function database(rows) {
 }
 
 test('founder-managed week editing stays limited to Ryan acting for himself', () => {
+  assert.equal(lib.canPublishOwnSchedule(lib.RYAN_EMAIL, 'admin', false), true);
   assert.equal(lib.canPublishOwnSchedule(lib.RYAN_EMAIL, 'chapter_admin', false), true);
   for (const args of [
     [MEGHAN, 'chapter_admin', false], [lib.RYAN_EMAIL, 'ea', false],
-    [lib.RYAN_EMAIL, 'admin', false], [lib.RYAN_EMAIL, 'chapter_admin', true],
+    [lib.RYAN_EMAIL, 'admin', true], [lib.RYAN_EMAIL, 'chapter_admin', true],
   ]) assert.equal(lib.canPublishOwnSchedule(...args), false);
 });
 
@@ -63,8 +64,9 @@ test('a lead approves their own campus; a stranger cannot', () => {
   const ryan = {approvedBy: lib.RYAN_EMAIL, campus: 'BC', leadId: 'self', participants: [{id: 'self', email: lib.RYAN_EMAIL, role: 'lead'}]};
   assert.equal(teams.isApprovedInterviewTeam(ryan), true);
   assert.equal(teams.isApprovedInterviewTeam({...ryan, campus: 'BU'}), true);
-  assert.equal(teams.isApprovedInterviewTeam({...ryan, leadId: 'other'}), false);
-  assert.equal(teams.isApprovedInterviewTeam({...ryan, participants: [{id: 'self', email: 'other@campus2care.org', role: 'lead'}]}), false);
+  assert.equal(teams.isApprovedInterviewTeam({...ryan, leadId: 'other'}), true);
+  assert.equal(teams.isApprovedInterviewTeam({...ryan, participants: [{id: 'self', email: 'other@campus2care.org', role: 'lead'}]}), true);
+  assert.equal(teams.isApprovedInterviewTeam({...ryan, approvedBy: 'stranger@campus2care.org', leadId: 'other'}), false);
   const meghan = {approvedBy: MEGHAN, campus: 'BU', leadId: 'meghan', participants: [{id: 'meghan', email: MEGHAN, role: 'lead', available: true}]};
   assert.equal(teams.isApprovedInterviewTeam(meghan), true);
   assert.equal(teams.hasRequiredInterviewTeam('BC', [{role: 'lead'}]), true);
@@ -79,11 +81,12 @@ test('a lead approves their own campus; a stranger cannot', () => {
   assert.deepEqual(covered.map(person => person.id), ['meghan']);
 });
 
-test('legacy Ryan shadower approval stays limited to his own BC lead', () => {
+test('Ryan approval is founder approval on every campus, including older shadow rows', () => {
   const team = {approvedBy: lib.RYAN_EMAIL, campus: 'BC', leadId: 'lead', participants: [{id: 'self', email: lib.RYAN_EMAIL, role: 'shadow', assignedLeadId: 'lead'}]};
   assert.equal(teams.isApprovedInterviewTeam(team), true);
-  assert.equal(teams.isApprovedInterviewTeam({...team, leadId: 'unrelated'}), false);
-  assert.equal(teams.isApprovedInterviewTeam({...team, campus: 'BU'}), false);
+  assert.equal(teams.isApprovedInterviewTeam({...team, leadId: 'unrelated'}), true);
+  assert.equal(teams.isApprovedInterviewTeam({...team, campus: 'BU'}), true);
+  assert.equal(teams.isApprovedInterviewTeam({...team, approvedBy: 'stranger@campus2care.org'}), false);
 });
 
 test('active means host-as-lead; a signed-in shadower with active=false can still be attached', () => {

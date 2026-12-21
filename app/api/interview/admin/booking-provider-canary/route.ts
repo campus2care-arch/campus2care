@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { interviewBaseOrigin, staffFromRequest } from "../../../../../lib/interview-auth";
+import { isFounderIdentity } from "../../../../../lib/interview-founder";
 import {
   bookingProviderCanaryConfig, bookingProviderCanaryStatus,
   runBookingProviderCanary, cleanupBookingProviderCanary,
@@ -16,15 +17,17 @@ const headers = { "Cache-Control": "no-store, private", "Referrer-Policy": "no-r
   "X-Content-Type-Options": "nosniff" };
 const fail = (status: number,code: string) =>
   NextResponse.json({ok:false,error:code},{status,headers});
-function founderOnly(request: NextRequest) {
+function founderOnly(request: NextRequest): string {
   const staff = staffFromRequest(request);
-  if(staff?.role!=="admin" || staff.email!=="president@campus2care.org") {
+  if(!staff || !isFounderIdentity(staff)) {
     throw new BookingProviderCanaryError("founder_access_required",403);
   }
+  return staff.email;
 }
-function authenticate(request: NextRequest) {
-  founderOnly(request);
+function authenticate(request: NextRequest): string {
+  const actor = founderOnly(request);
   bookingProviderCanaryConfig();
+  return actor;
 }
 // After the live release, the pre-launch canary (which requires every write flag OFF)
 // cannot run. The dashboard then reports real live booking readiness instead.
@@ -47,7 +50,7 @@ export async function GET(request: NextRequest) {
 /** Explicit-click operator action; never triggers from rendering or a cron. */
 export async function POST(request: NextRequest) {
   try {
-    if (liveMode()) founderOnly(request); else authenticate(request);
+    const actor = liveMode() ? founderOnly(request) : authenticate(request);
     if(request.headers.get("origin")!==interviewBaseOrigin(request) ||
        !request.headers.get("content-type")?.startsWith("application/json")) {
       return fail(403,"invalid_request_origin");
@@ -59,7 +62,7 @@ export async function POST(request: NextRequest) {
       if (input?.action!=="live_test_link" || (input.campus!=="BU" && input.campus!=="BC"))
         return fail(400,"invalid_live_test_action");
       return NextResponse.json({ok:true,result:await issueLiveTestBookingLink(input.campus,
-        interviewBaseOrigin(request))},{headers});
+        interviewBaseOrigin(request), actor)},{headers});
     }
     if(!input || typeof input!=="object" || Array.isArray(input) ||
       (input.action!=="create" && input.action!=="cleanup")) {

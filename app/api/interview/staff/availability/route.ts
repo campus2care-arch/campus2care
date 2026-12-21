@@ -26,9 +26,9 @@ function unavailable(error: string, status: number) {
 }
 
 /** Whose availability this request reads or writes. The founder may act for anyone on the
- * roster. A chapter admin may act only for shadowers on their own team (same single campus,
- * assigned to them as lead); anyone else is refused rather than silently swapped for themselves.
- * In production the subject must be on the current roster. */
+ * roster. A chapter admin may act only for shadowers on their own team (their chapter is one
+ * of the shadower's campuses, assigned to them as lead); anyone else is refused rather than
+ * silently swapped for themselves. In production the subject must be on the current roster. */
 async function subjectFor(req: NextRequest, requested: string | null | undefined) {
   const staff = staffFromRequest(req);
   if (!staff) return { error: unavailable("login_required", 401) };
@@ -42,7 +42,7 @@ async function subjectFor(req: NextRequest, requested: string | null | undefined
     const member = chapter ? await rosterMember(other) : null;
     // One answer for every refusal, so roster membership of other teams cannot be probed.
     if (!chapter || !member || member.teamRole !== "shadow" || member.leadId !== chapter.leadId ||
-        member.campuses.length !== 1 || member.campuses[0] !== chapter.campus) {
+        !member.campuses.includes(chapter.campus)) {
       return { error: unavailable("outside_chapter_scope", 403) };
     }
     email = other;

@@ -28,7 +28,7 @@ function withReviewEnv(run) {
 
 test("campaign capacity counts lead-published slots and does not require a shadower", () => {
   const sql = facts.bookableSlotCapacitySql;
-  assert.match(sql, /s\.approved_by='president@campus2care\.org'/);
+  assert.match(sql, /lower\(s\.approved_by\) IN \('president@campus2care\.org','ryan\.daves@campus2care\.org'/);
   assert.match(sql, /lower\(s\.approved_by\)=lower\(i\.workspace_email\)/);
   assert.match(sql, /i\.active AND i\.weekly_capacity_limit>0/);
   assert.match(sql, /interval '40 days'/);

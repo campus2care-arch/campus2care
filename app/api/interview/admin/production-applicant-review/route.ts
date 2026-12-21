@@ -1,5 +1,6 @@
 import {NextRequest,NextResponse} from "next/server";
 import {staffFromRequest} from "../../../../../lib/interview-auth";
+import {isFounderIdentity} from "../../../../../lib/interview-founder";
 import {
   scanProductionApplicantPipelines,reviewProductionApplicantAudience,
   ProductionAudienceReviewError,
@@ -17,7 +18,7 @@ export async function GET(request:NextRequest) {
   if(process.env.VERCEL_ENV!=="production")
     return NextResponse.json({ok:false,error:"not_found"},{status:404,headers});
   const staff=staffFromRequest(request);
-  if(staff?.role!=="admin"||staff.email!=="president@campus2care.org")
+  if(!isFounderIdentity(staff))
     return NextResponse.json({ok:false,error:"founder_access_required"},{status:403,headers});
   try {
     const applicants=await scanProductionApplicantPipelines();

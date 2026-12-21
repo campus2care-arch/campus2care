@@ -15,14 +15,16 @@ function service(booked=false){const calls=[];const query=async(strings)=>{const
  if(sql.includes('AS date,'))return [{date:'2026-11-04',minute:560}];return [];
  };query.begin=fn=>fn(query);query.json=v=>v;
  const lib=loadInterviewModule('interview-founder-schedule',{'./interview-db':{interviewDatabase:()=>query},'./interview-auth':{authorizedRole:e=>[input.leadEmail,...input.shadowEmails].includes(e)?'ea':null}});return {lib,calls};}
-test('founder correction requires president identity and preserves every booked shift',async()=>{
+test('founder correction requires a founder identity and preserves every booked shift',async()=>{
  process.env.VERCEL_ENV='preview';const f=service(true);
  await assert.rejects(f.lib.correctFounderShift(input,'president@campus2care.org'),/booked_shift_preserved/);
  assert.equal(f.calls.some(sql=>sql.includes('UPDATE interview.schedule_slot')),false);
+ await assert.rejects(f.lib.correctFounderShift(input,'ryan.daves@campus2care.org'),/booked_shift_preserved/);
  await assert.rejects(f.lib.correctFounderShift(input,'cori.miller@campus2care.org'),/founder_access_required/);
 });
 test('unbooked correction updates only one-off overrides, never recurring templates or reservations',async()=>{
  process.env.VERCEL_ENV='preview';const f=service();assert.deepEqual(await f.lib.correctFounderShift(input,'president@campus2care.org'),{revision:'2'});
+ assert.deepEqual(await service().lib.correctFounderShift(input,'ryan.daves@campus2care.org'),{revision:'2'});
  assert.ok(f.calls.some(sql=>sql.includes('UPDATE interview.schedule_slot')));
  assert.equal(f.calls.some(sql=>sql.includes('UPDATE interview.reservation')||sql.includes('interviewer_template')),false);
  assert.ok(f.calls.some(sql=>sql.includes("WHERE interviewer_week.approval_source='founder'")));
