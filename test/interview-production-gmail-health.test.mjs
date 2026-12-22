@@ -97,7 +97,11 @@ test("gmail health route is production founder read-only",async t=>{
   staff={role:"admin",email:"president@campus2care.org"};
   const ok=await route.GET({});
   assert.equal(ok.status,200);
+  staff={role:"admin",email:"ryan.daves@campus2care.org"};
+  assert.equal((await route.GET({})).status,200);
+  staff={role:"chapter_admin",email:"meghan.kelly@campus2care.org",campus:"BU"};
+  assert.equal((await route.GET({})).status,403);
   assert.equal(ok.body.gmailSend,true);
-  assert.equal(calls,1);
+  assert.equal(calls,2);
   assert.equal(ok.headers["Cache-Control"].includes("no-store"),true);
 });

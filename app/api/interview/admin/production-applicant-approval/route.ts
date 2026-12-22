@@ -1,5 +1,6 @@
 import {NextRequest,NextResponse} from "next/server";
 import {staffFromRequest,interviewBaseOrigin} from "../../../../../lib/interview-auth";
+import {isFounderIdentity} from "../../../../../lib/interview-founder";
 import {prepareProductionCampaign,commitProductionCampaign,cancelProductionCampaign,CampaignApprovalError,
  type CampaignApprovalRequest} from "../../../../../lib/interview-production-campaign-approval";
 import {scanProductionApplicantPipelines,reviewProductionApplicantAudience,productionApplicantHolds} from "../../../../../lib/interview-production-applicant-review";
@@ -14,7 +15,7 @@ const reply=(body:object,status=200)=>NextResponse.json(body,{status,headers});
 export async function POST(request:NextRequest){
  if(process.env.VERCEL_ENV!=="production")return reply({ok:false,error:"not_found"},404);
  const identity=staffFromRequest(request);
- if(identity?.role!=="admin"||identity.email!=="president@campus2care.org")
+ if(!identity||!isFounderIdentity(identity))
    return reply({ok:false,error:"founder_access_required"},403);
  if(request.headers.get("origin")!==interviewBaseOrigin(request)||
     !request.headers.get("content-type")?.startsWith("application/json"))
@@ -58,7 +59,7 @@ export async function POST(request:NextRequest){
        approvalDigest:review.approvalDigest,recipientCount:review.recipientCount,
        campusCounts:review.campusCounts});
    }
-   const created=await commitProductionCampaign(body,{deadline});
+   const created=await commitProductionCampaign(body,{deadline,actor:identity.email});
    return reply({ok:true,action:"approved",...created});
  }catch(error){
    const code=error instanceof CampaignApprovalError?error.code:"campaign_approval_unavailable";

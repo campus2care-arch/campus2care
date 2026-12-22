@@ -6,6 +6,7 @@ import {productionInterviewDatabase} from "./interview-production-db";
 import {verifyLiveCanaryApplicant} from "./interview-production-notion";
 import {bookableInterviewParticipants,readInterviewTeams,teamForSlot} from "./interview-teams";
 import {instantToEasternLocal} from "./interview-timezone";
+import {founderEmails} from "./interview-founder";
 
 export class LiveInterviewError extends Error {
   constructor(public code:string,public status=409){super(code);}
@@ -96,12 +97,8 @@ export async function readLiveInterviewSlots(token:string,reservationId?:string,
     weekly_capacity_limit:number}[]>`
     SELECT s.id,s.lead_id,s.starts_at,s.campus,i.display_name,i.weekly_capacity_limit
     FROM interview.schedule_slot s JOIN interview.interviewer i ON i.id=s.lead_id
-    WHERE (s.approved_by='president@campus2care.org'
-      OR lower(s.approved_by)=lower(i.workspace_email)
-      OR (s.approved_by='ryan.daves@campus2care.org' AND s.campus='BC' AND EXISTS (
-        SELECT 1 FROM interview.interviewer owner JOIN interview.schedule_participant participant ON participant.participant_id=owner.id
-        WHERE participant.slot_id=s.id AND lower(owner.workspace_email)='ryan.daves@campus2care.org'
-          AND participant.role='shadow' AND owner.lead_interviewer_id=s.lead_id)))
+    WHERE (lower(s.approved_by)=ANY(${founderEmails()}::text[])
+      OR lower(s.approved_by)=lower(i.workspace_email))
       AND s.approved_at IS NOT NULL AND i.active=true
       AND i.weekly_capacity_limit>0 AND s.starts_at>${now}::timestamptz + interval '30 minutes'
       AND s.starts_at<${now}::timestamptz + interval '40 days'

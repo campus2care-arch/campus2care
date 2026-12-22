@@ -77,6 +77,22 @@ test("BU/BC canary issuance produces one unverified 24-hour token and zero provi
   }
 });
 
+test("the audit actor is the authenticated founder, never a stand-in", async () => {
+  const f = makeDB();
+  await service.issueProductionCanaryInvitation(bu, {
+    db: f.db, actor: "Ryan.Daves@Campus2Care.org", verifyApplicant: async () => ({}),
+  });
+  const audit = f.queries.find(query => query.statement.includes("INSERT INTO interview.audit_event"));
+  assert.equal(audit.params[0], "ryan.daves@campus2care.org");
+  assert.equal(f.queries.some(query => query.statement.includes("president@campus2care.org")), false);
+  const denied = makeDB();
+  await assert.rejects(service.issueProductionCanaryInvitation(bu, {
+    db: denied.db, actor: "meghan.kelly@campus2care.org",
+    verifyApplicant: async () => { throw Error("should not read Notion"); },
+  }), /founder_access_required/);
+  assert.equal(denied.queries.length, 0);
+});
+
 test("nonallowlisted identity fails before Notion or DB is accessed", async () => {
   const f = makeDB();
   await assert.rejects(service.issueProductionCanaryInvitation({

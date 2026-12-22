@@ -1,7 +1,7 @@
 "use client";
 import {easternLocalToInstant,instantToEasternLocal} from "../../lib/interview-timezone";
 import {useEffect,useState} from "react";
-type Team={id:string;revision:string;approvedBy:string|null;campus:string;leadId:string;startsAt:string;participants:{email?:string;name:string;role:string;available:boolean}[]};
+type Team={id:string;revision:string;approvedBy:string|null;founderApproved?:boolean;campus:string;leadId:string;startsAt:string;participants:{email?:string;name:string;role:string;available:boolean}[]};
 const eastern=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
 export default function InterviewTeamSchedule({week}:{week:string}) {
  const [canManage,setCanManage]=useState(false),[edit,setEdit]=useState<Team|null>(null),[start,setStart]=useState(""),[lead,setLead]=useState(""),[shadows,setShadows]=useState(""),[notice,setNotice]=useState(""),[saving,setSaving]=useState(false),[reload,setReload]=useState(0);
@@ -33,7 +33,7 @@ export default function InterviewTeamSchedule({week}:{week:string}) {
    <ul className="mt-3 max-h-96 overflow-y-auto divide-y divide-stone-100">{teams.map(team=><li className="py-3 text-sm" key={team.id}>
     <strong>{team.campus} · {eastern.format(new Date(team.startsAt))} ET</strong>
     <p>{team.participants.filter(p=>p.role==="lead").map(p=>p.name).join(", ")}{team.participants.some(p=>p.role==="shadow")?" · Shadowing: "+team.participants.filter(p=>p.role==="shadow").map(p=>p.name).join(", "):""}</p>
-    {canManage&&team.approvedBy==="president@campus2care.org"&&<button type="button" className="mt-2 underline" aria-label={"Edit shift "+team.campus+" "+eastern.format(new Date(team.startsAt))} onClick={()=>{const local=instantToEasternLocal(new Date(team.startsAt));setStart(local.date+"T"+String(Math.floor(local.minute/60)).padStart(2,"0")+":"+String(local.minute%60).padStart(2,"0"));setLead(team.participants.find(p=>p.role==="lead")?.email??"");setShadows(team.participants.filter(p=>p.role==="shadow").map(p=>p.email).join(", "));setEdit(team);setNotice("");}}>Edit unbooked shift</button>}
+    {canManage&&team.founderApproved&&<button type="button" className="mt-2 underline" aria-label={"Edit shift "+team.campus+" "+eastern.format(new Date(team.startsAt))} onClick={()=>{const local=instantToEasternLocal(new Date(team.startsAt));setStart(local.date+"T"+String(Math.floor(local.minute/60)).padStart(2,"0")+":"+String(local.minute%60).padStart(2,"0"));setLead(team.participants.find(p=>p.role==="lead")?.email??"");setShadows(team.participants.filter(p=>p.role==="shadow").map(p=>p.email).join(", "));setEdit(team);setNotice("");}}>Edit unbooked shift</button>}
     {team.participants.some(p=>!p.available)&&<p className="text-amber-800">Paused: a participant has withdrawn or revised availability.</p>}
    </li>)}</ul>
   </>}

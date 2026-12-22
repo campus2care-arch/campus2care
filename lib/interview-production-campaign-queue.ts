@@ -10,6 +10,7 @@ import {campaignApprovalFromSnapshot} from "./interview-production-campaign-appr
 import {verifyLiveCanaryApplicant} from "./interview-production-notion";
 import {readInterviewTeams} from "./interview-teams";
 import {sealProductionCampaignToken} from "./interview-production-campaign-crypto";
+import {founderEmails,isFounderEmail} from "./interview-founder";
 export class CampaignQueueError extends Error {constructor(public readonly code:string){super(code);}}
 /** Manual waves and the three scheduled applicant runs. Held retries use the same keys. */
 export const applicantCampaignRunKey=
@@ -175,7 +176,7 @@ export async function queueApprovedApplicantCampaign(now=new Date(),deps:{
     if(!rows.length){blocked.push(run.kind+":no_approved_manifest");continue;}
     if(rows.length>100||rows.length!==rows[0].expected_count||
        rows.some(r=>r.manifest_id!==rows[0].manifest_id || r.run_key!==run.runKey ||
-         r.approved_by!=="president@campus2care.org" ||
+         !isFounderEmail(r.approved_by) ||
          r.expires_at.getTime()<=now.getTime())){
       blocked.push(run.kind+":manifest_invalid_or_expired");continue;
     }
@@ -218,8 +219,8 @@ export async function queueApprovedApplicantCampaign(now=new Date(),deps:{
           "JOIN interview.applicant_campaign_manifest m ON m.id=c.manifest_id "+
           "WHERE c.manifest_id=$1 AND c.recipient_hmac=$2 AND c.campus=$3 AND c.page_id=$4 "+
           "AND c.state='approved' AND m.state IN ('approved','running') AND m.expires_at>now() "+
-          "AND m.approved_by='president@campus2care.org' FOR UPDATE OF c,m",
-          [row.manifest_id,row.recipient_hmac,row.campus,row.page_id]);
+          "AND lower(m.approved_by)=ANY($5::text[]) FOR UPDATE OF c,m",
+          [row.manifest_id,row.recipient_hmac,row.campus,row.page_id,founderEmails()]);
         if(!still.length)return false;
         const blocks=await tx.unsafe<{blocked:boolean}[]>(
           "SELECT (EXISTS(SELECT 1 FROM interview.recipient_suppression WHERE recipient_hmac=$1) "+

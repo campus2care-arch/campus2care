@@ -2,6 +2,7 @@ import type { Sql, TransactionSql } from "postgres";
 import { buildInterviewSlots, type WeeklyConfirmation, type WeeklyWindows } from "./interview-availability";
 import { resolveStandingWindows } from "./interview-standing-hours";
 import { instantToEasternLocal } from "./interview-timezone";
+import { isFounderEmail } from "./interview-founder";
 
 export type InterviewParticipant = { id: string; email: string; name: string; role: "lead" | "shadow"; available: boolean; assignedLeadId?: string | null };
 export type InterviewTeam = { id: string; revision: string; approvedBy: string | null; campus: string; leadId: string; startsAt: string; participants: InterviewParticipant[] };
@@ -72,7 +73,7 @@ export async function readInterviewTeams(db: Sql | TransactionSql): Promise<Inte
         }).some(slot => slot.date === local.date && slot.startMinute === local.minute);
       } catch { covers = false; }
     }
-    const available = rostered && (row.approved_by === "president@campus2care.org" || covers);
+    const available = rostered && (isFounderEmail(row.approved_by) || covers);
     const team = teams.get(key) ?? { id: row.id, revision: row.revision, approvedBy: row.approved_by, campus: row.campus, leadId: row.lead_id, startsAt, participants: [] };
     team.participants.push({ id: row.participant_id, email: row.workspace_email, name: row.display_name, role: row.role, available, assignedLeadId: row.lead_interviewer_id });
     teams.set(key, team);
@@ -110,16 +111,13 @@ export async function interviewTeamDescription(db: Sql | TransactionSql, leadId:
 }
 
 /**
- * Founder approval, or the slot lead approving their own interview on any campus.
- * Ryan's older BC shadower approvals stay valid.
+ * Founder-equivalent approval, or the slot lead approving their own interview on any campus.
+ * Ryan Daves's approval is founder approval on both campuses, including older BC rows.
  */
 export function isApprovedInterviewTeam(team: InterviewTeam): boolean {
   const approver = team.approvedBy?.toLowerCase() ?? "";
   if (!approver) return false;
-  if (approver === "president@campus2care.org") return true;
-  if (team.participants.some(person => person.role === "lead" && person.id === team.leadId &&
-      person.email.toLowerCase() === approver)) return true;
-  return approver === "ryan.daves@campus2care.org" && team.campus === "BC" &&
-    team.participants.some(person => person.email.toLowerCase() === approver && person.role === "shadow" &&
-      person.assignedLeadId === team.leadId);
+  if (isFounderEmail(approver)) return true;
+  return team.participants.some(person => person.role === "lead" && person.id === team.leadId &&
+    person.email.toLowerCase() === approver);
 }

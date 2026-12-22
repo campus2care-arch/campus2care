@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {loadInterviewModule} from "./interview-test-loader.mjs";
 
-// Three-level interview administration: Andrew (founder, all campuses), Meghan (BU chapter
-// admin, own team), Ryan (BC chapter admin, own team). Real signed sessions and real route
-// guards against in-memory stubs. Synthetic rows only: no live database, Notion, Calendar or mail.
+// Interview administration: Andrew and Ryan (founders, all campuses) and Meghan (BU chapter
+// admin, own team). Real signed sessions and real route guards against in-memory stubs.
+// Synthetic rows only: no live database, Notion, Calendar or mail.
 process.env.INTERVIEW_AUTH_SECRET="test-only-auth-secret-very-long-not-a-real-password";
 process.env.INTERVIEW_BASE_URL="https://www.campus2care.org";
 process.env.VERCEL_ENV="production";
@@ -26,8 +26,8 @@ function resetRoster(){
   ROSTER={
     [ANDREW]:{id:"andrew-id",email:ANDREW,campuses:["BC"],teamRole:"lead",leadId:null},
     [MEGHAN]:{id:"meghan-id",email:MEGHAN,campuses:["BU"],teamRole:"lead",leadId:null},
-    [RYAN]:{id:"ryan-id",email:RYAN,campuses:["BC"],teamRole:"lead",leadId:null},
-    [CAYLA]:{id:"cayla-id",email:CAYLA,campuses:["BU"],teamRole:"shadow",leadId:"meghan-id"},
+    [RYAN]:{id:"ryan-id",email:RYAN,campuses:["BC","BU"],teamRole:"lead",leadId:null},
+    [CAYLA]:{id:"cayla-id",email:CAYLA,campuses:["BU","BC"],teamRole:"shadow",leadId:"meghan-id"},
   };
 }
 resetRoster();
@@ -42,24 +42,24 @@ function request(path,email,method="GET",body,{cookie}={}){
     text:async()=>JSON.stringify(body??{})};
 }
 
-test("roles: Andrew founder; Meghan BU and Ryan BC chapter admins by default; admin label grants nothing",()=>{
+test("roles: Andrew and Ryan are founders; Meghan is the BU chapter admin; admin label grants nothing",()=>{
   assert.deepEqual(auth.validateSession(auth.makeSession(ANDREW)),{email:ANDREW,role:"admin"});
+  assert.deepEqual(auth.validateSession(auth.makeSession(RYAN)),{email:RYAN,role:"admin"});
   assert.deepEqual(auth.validateSession(auth.makeSession(MEGHAN)),{email:MEGHAN,role:"chapter_admin",campus:"BU"});
-  assert.deepEqual(auth.validateSession(auth.makeSession(RYAN)),{email:RYAN,role:"chapter_admin",campus:"BC"});
-  for(const who of [MEGHAN,RYAN]) assert.equal(access.isFounder(auth.validateSession(auth.makeSession(who))),false,who);
+  assert.equal(access.isFounder(auth.validateSession(auth.makeSession(ANDREW))),true);
+  assert.equal(access.isFounder(auth.validateSession(auth.makeSession(RYAN))),true);
+  assert.equal(access.isFounder(auth.validateSession(auth.makeSession(MEGHAN))),false);
 });
 
 test("admin-label trap: dropping a chapter admin from the registry never falls through to founder",()=>{
   try{
     process.env.INTERVIEW_CHAPTER_ADMINS="someone.else@campus2care.org=BU";
-    for(const who of [MEGHAN,RYAN]){
-      assert.notEqual(auth.authorizedRole(who),"admin",who);
-      assert.equal(auth.authorizedRole(who),null,who+" is neither chapter admin nor EA now");
-    }
+    assert.equal(auth.authorizedRole(MEGHAN),null,"Meghan is neither chapter admin nor EA now");
+    assert.equal(auth.authorizedRole(RYAN),"admin","the chapter registry cannot demote a founder");
+    assert.equal(auth.authorizedRole(ANDREW),"admin");
     assert.equal(auth.authorizedRole("someone.else@campus2care.org"),"chapter_admin");
     process.env.INTERVIEW_ADMIN_EMAILS+=",random.person@campus2care.org";
     assert.equal(auth.authorizedRole("random.person@campus2care.org"),null,"INTERVIEW_ADMIN_EMAILS cannot mint admins");
-    assert.equal(auth.authorizedRole(ANDREW),"admin");
   }finally{delete process.env.INTERVIEW_CHAPTER_ADMINS;}
 });
 
@@ -69,7 +69,8 @@ test("sessions: missing, tampered, foreign-domain and expired sessions are rejec
   const [body,sig]=good.split(".");
   const forged=Buffer.from(JSON.stringify({v:1,email:ANDREW,expiresAt:Math.floor(Date.now()/1000)+3600})).toString("base64url");
   assert.equal(auth.validateSession(forged+"."+sig),null,"swapping the payload to the founder breaks the signature");
-  assert.equal(auth.validateSession(body+".x"+sig.slice(1)),null);
+  const flipped=(sig[0]==="A"?"B":"A")+sig.slice(1);
+  assert.equal(auth.validateSession(body+"."+flipped),null,"changing the signature is rejected");
   assert.throws(()=>auth.makeSession("meghan.kelly@gmail.com"));
   assert.equal(auth.validateSession(auth.makeSession(MEGHAN,Date.now()-9*3600e3)),null,"8h sessions expire");
 });
@@ -110,22 +111,25 @@ const W="&week=2026-11-16";
 const att={action:"attendance",reservationId:"12345678-1234-4234-8234-123456789abc",outcome:"completed"};
 const D="/api/interview/admin/dashboard", S="/api/interview/admin/slots", R="/api/interview/admin/staff";
 
-test("matrix: founder reads every campus and keeps every action, without a roster lookup",async()=>{
-  lookups.length=0; calls.length=0;
-  for(const c of ["ALL","BU","BC"]){
-    assert.equal((await dashboard.GET(request(D+"?campus="+c,ANDREW))).status,200,c);
-    assert.equal((await slots.GET(request(S+"?campus="+c+W,ANDREW))).status,200,c);
-    assert.equal((await staff.GET(request(R+"?campus="+c+W,ANDREW))).status,200,c);
+test("matrix: founders read every campus and keep every action, without a roster lookup",async()=>{
+  for(const founder of [ANDREW,RYAN]){
+    lookups.length=0; calls.length=0;
+    for(const c of ["ALL","BU","BC"]){
+      assert.equal((await dashboard.GET(request(D+"?campus="+c,founder))).status,200,founder+" "+c);
+      assert.equal((await slots.GET(request(S+"?campus="+c+W,founder))).status,200,founder+" "+c);
+      assert.equal((await staff.GET(request(R+"?campus="+c+W,founder))).status,200,founder+" "+c);
+    }
+    assert.equal((await dashboard.GET(request(D,founder))).body.applicants.length,2,founder);
+    for(const body of [{action:"generate",campus:"BU",week:"2026-11-16"},{action:"remove",slotId:"12345678-1234-4234-8234-123456789abc"},att])
+      assert.equal((await slots.POST(request(S,founder,"POST",body))).status,200,founder+" "+body.action);
+    assert.equal((await staff.POST(request(R,founder,"POST",{action:"add",campus:"BC",lines:"x"}))).status,200,founder);
+    assert.equal((await staff.POST(request(R,founder,"POST",{action:"add",campus:"BU",lines:"x"}))).status,200,founder);
+    assert.deepEqual(calls.filter(c=>["attendance","upsert"].includes(c[0])).map(c=>c[1]),[null,null,null],founder+" writes are unscoped");
+    assert.deepEqual(lookups,[],founder+" access never depends on the roster");
   }
-  assert.equal((await dashboard.GET(request(D,ANDREW))).body.applicants.length,2);
-  for(const body of [{action:"generate",campus:"BU",week:"2026-11-16"},{action:"remove",slotId:"12345678-1234-4234-8234-123456789abc"},att])
-    assert.equal((await slots.POST(request(S,ANDREW,"POST",body))).status,200,body.action);
-  assert.equal((await staff.POST(request(R,ANDREW,"POST",{action:"add",campus:"BC",lines:"x"}))).status,200);
-  assert.deepEqual(calls.filter(c=>["attendance","upsert"].includes(c[0])).map(c=>c[1]),[null,null],"founder writes are unscoped");
-  assert.deepEqual(lookups,[],"founder access never depends on the roster");
 });
 
-for(const [who,own,other,lead] of [[MEGHAN,"BU","BC","meghan-id"],[RYAN,"BC","BU","ryan-id"]]){
+for(const [who,own,other,lead] of [[MEGHAN,"BU","BC","meghan-id"]]){
   test(`matrix: ${own} chapter admin reads ${own} only and writes only for their own team`,async()=>{
     calls.length=0;
     const d=await dashboard.GET(request(D,who));
@@ -154,8 +158,7 @@ for(const [who,own,other,lead] of [[MEGHAN,"BU","BC","meghan-id"],[RYAN,"BC","BU
 test("revocation: a chapter admin removed from the roster, demoted or moved loses every admin API",async()=>{
   const variants=[["removed",()=>{delete ROSTER[MEGHAN];}],
     ["demoted to shadow",()=>{ROSTER[MEGHAN]={...ROSTER[MEGHAN],teamRole:"shadow"};}],
-    ["moved to BC",()=>{ROSTER[MEGHAN]={...ROSTER[MEGHAN],campuses:["BC"]};}],
-    ["made dual-campus",()=>{ROSTER[MEGHAN]={...ROSTER[MEGHAN],campuses:["BU","BC"]};}]];
+    ["moved to BC",()=>{ROSTER[MEGHAN]={...ROSTER[MEGHAN],campuses:["BC"]};}]];
   for(const [label,mutate] of variants){
     resetRoster(); mutate(); calls.length=0;
     for(const r of [await dashboard.GET(request(D,MEGHAN)),await slots.GET(request(S+"?campus=BU"+W,MEGHAN)),
@@ -165,6 +168,20 @@ test("revocation: a chapter admin removed from the roster, demoted or moved lose
     }
     assert.deepEqual(calls,[],label+": nothing reached the data layer");
   }
+  resetRoster();
+});
+
+test("a chapter admin whose roster also lists the other campus keeps their own chapter",async()=>{
+  resetRoster();
+  ROSTER[MEGHAN]={...ROSTER[MEGHAN],campuses:["BU","BC"]};
+  ROSTER[CAYLA]={...ROSTER[CAYLA],campuses:["BU","BC"]};
+  const own=await dashboard.GET(request(D,MEGHAN));
+  assert.equal(own.status,200);
+  assert.deepEqual(own.body.applicants.map(r=>r.campus),["BU"]);
+  assert.equal((await dashboard.GET(request(D+"?campus=BC",MEGHAN))).status,403);
+  assert.equal((await dashboard.GET(request(D+"?campus=ALL",MEGHAN))).status,403);
+  assert.equal((await staff.GET(request(R+"?campus=BU"+W,MEGHAN))).status,200);
+  assert.equal((await slots.POST(request(S,MEGHAN,"POST",att))).status,200);
   resetRoster();
 });
 
@@ -234,7 +251,9 @@ test("roster data layer: Meghan manages Cayla/Hannah-style team members, nobody 
     await assert.rejects(rosterLib.removeFromRoster(email,MEGHAN,f.db,MEGHAN_TEAM),e=>e.code==="outside_chapter_scope",label);
     assert.equal(f.writes.length,0,label);
   }
-  const ok=rosterDb([{email:CAYLA,allowed_campuses:["BU"],lead_interviewer_id:"meghan-id"}]);
+  const both=rosterDb([{email:CAYLA,allowed_campuses:["BU","BC"],lead_interviewer_id:"meghan-id"}]);
+  assert.deepEqual(await rosterLib.upsertRoster([shadow(CAYLA)],MEGHAN,both.db,MEGHAN_TEAM),{saved:1},"multi-campus shadower stays on the team");
+  const ok=rosterDb([{email:CAYLA,allowed_campuses:["BU","BC"],lead_interviewer_id:"meghan-id"}]);
   assert.deepEqual(await rosterLib.removeFromRoster(CAYLA,MEGHAN,ok.db,MEGHAN_TEAM),{removed:true});
   const inv=rosterDb([]);
   await rosterLib.markRosterInvited([CAYLA,SOPHIA],inv.db,MEGHAN_TEAM);
@@ -266,4 +285,6 @@ test("attendance data layer: own team's interviews only; other teams and campuse
   await assert.rejects(slotLib.recordReservationAttendance(rid,"completed",MEGHAN,own.db,{campus:"BU"}),e=>e.code==="founder_access_required");
   const founder=attendanceDb("BC","ryan-id");
   assert.deepEqual(await slotLib.recordReservationAttendance(rid,"completed",ANDREW,founder.db),{recorded:true,outcome:"completed"});
+  const ryan=attendanceDb("BU","meghan-id");
+  assert.deepEqual(await slotLib.recordReservationAttendance(rid,"completed",RYAN,ryan.db),{recorded:true,outcome:"completed"});
 });

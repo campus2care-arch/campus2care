@@ -4,6 +4,7 @@ import {scanProductionApplicantPipelines,reviewProductionApplicantAudience,
  type ProductionPipelineApplicant,type AudienceReviewFacts} from "./interview-production-applicant-review";
 import {loadProductionAudienceFacts,productionAudienceReviewDatabase} from "./interview-production-audience-facts";
 import {instantToEasternLocal} from "./interview-timezone";
+import {isFounderEmail} from "./interview-founder";
 import type {Campus} from "./interview-notion-contract";
 /** frequencyException: founder waiver of the configurable follow-up limits for this recipient only. */
 type Recipient={campus:Campus;pageId:string;recipientHmac:string;manualReference:string;frequencyException?:boolean};
@@ -82,10 +83,12 @@ export async function prepareProductionCampaign(request:CampaignApprovalRequest,
    applicants,facts,authSecret:process.env.INTERVIEW_AUTH_SECRET??"",now:deps.now??new Date()});
 }
 export async function commitProductionCampaign(request:CampaignApprovalRequest,
- deps:{db?:Sql;prepare?:typeof prepareProductionCampaign;now?:Date;deadline?:number}={}){
+ deps:{db?:Sql;prepare?:typeof prepareProductionCampaign;now?:Date;deadline?:number;actor?:string}={}){
  if(process.env.VERCEL_ENV!=="production"||
     process.env.INTERVIEW_PRODUCTION_APPLICANT_APPROVAL_ENABLED!=="true")
    throw new CampaignApprovalError("campaign_approval_disabled");
+ const actor=deps.actor?.trim().toLowerCase()??"";
+ if(!isFounderEmail(actor))throw new CampaignApprovalError("founder_access_required");
  const now=deps.now??new Date(),review=await (deps.prepare??prepareProductionCampaign)(request,{now,deadline:deps.deadline});
  if(!hex64.test(request.approvalDigest??"")||review.approvalDigest!==request.approvalDigest)
    throw new CampaignApprovalError("campaign_approval_digest_mismatch");
@@ -94,9 +97,9 @@ export async function commitProductionCampaign(request:CampaignApprovalRequest,
  return db.begin(async tx=>{
    const added=await tx.unsafe<{id:string}[]>(
      "INSERT INTO interview.applicant_campaign_manifest (run_key,digest,audience_digest,approved_by,expected_count,expires_at) "+
-     "VALUES($1,$2,$3,'president@campus2care.org',$4,$5::timestamptz) "+
+     "VALUES($1,$2,$3,$4,$5,$6::timestamptz) "+
      "ON CONFLICT(run_key) DO NOTHING RETURNING id",
-     [request.runKey,review.approvalDigest,review.audienceDigest,review.recipientCount,expiresAt.toISOString()]);
+     [request.runKey,review.approvalDigest,review.audienceDigest,actor,review.recipientCount,expiresAt.toISOString()]);
    if(!added.length)throw new CampaignApprovalError("campaign_run_already_approved");
    for(const row of review.recipients){
      await tx.unsafe("INSERT INTO interview.applicant_campaign_recipient "+

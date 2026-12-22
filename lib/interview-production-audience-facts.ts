@@ -1,6 +1,7 @@
 import postgres,{type Sql} from "postgres";
 import {requireProductionAudienceReview, type AudienceReviewFacts} from "./interview-production-applicant-review";
 import {outreachHistoryLookbackHours} from "./interview-dispatch-policy";
+import {founderApprovedBySql} from "./interview-founder";
 
 /**
  * Read-only production snapshot. All SQL is static and selects HMACs rather
@@ -22,13 +23,8 @@ export const bookableSlotCapacitySql =
   "CROSS JOIN LATERAL unnest(i.allowed_campuses) AS served(campus) " +
   "WHERE i.active AND i.weekly_capacity_limit>0 " +
   "AND s.approved_at IS NOT NULL AND (" +
-  "s.approved_by='president@campus2care.org' " +
-  "OR lower(s.approved_by)=lower(i.workspace_email) " +
-  "OR (s.approved_by='ryan.daves@campus2care.org' AND s.campus='BC' AND EXISTS (" +
-  "SELECT 1 FROM interview.interviewer owner " +
-  "JOIN interview.schedule_participant participant ON participant.participant_id=owner.id " +
-  "WHERE participant.slot_id=s.id AND lower(owner.workspace_email)='ryan.daves@campus2care.org' " +
-  "AND participant.role='shadow' AND owner.lead_interviewer_id=s.lead_id))) " +
+  founderApprovedBySql("s.approved_by") + " " +
+  "OR lower(s.approved_by)=lower(i.workspace_email)) " +
   "AND s.starts_at>now()+interval '30 minutes' AND s.starts_at<now()+interval '40 days' " +
   "AND (s.starts_at AT TIME ZONE 'America/New_York')::date>(now() AT TIME ZONE 'America/New_York')::date " +
   "AND NOT EXISTS (" +

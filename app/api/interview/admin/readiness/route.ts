@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { staffFromRequest } from "../../../../../lib/interview-auth";
+import { isFounderEmail } from "../../../../../lib/interview-founder";
 import { getWeek, permittedWeek, staffStoreToken } from "../../../../../lib/interview-store";
 import { availabilityReadiness, type WeeklyConfirmation } from "../../../../../lib/interview-availability";
 import {
@@ -28,7 +29,7 @@ export async function GET(req: NextRequest) {
     const usingSql = isPostgresInterviewWeeksEnabled();
     const roster = usingSql ? await readInterviewRosterReadiness() : new Map();
     for (const [email, member] of roster) {
-      if (member.active && email === "president@campus2care.org" && !eaEmails.includes(email)) eaEmails.push(email);
+      if (member.active && isFounderEmail(email) && !eaEmails.includes(email)) eaEmails.push(email);
     }
     const snapshots = await Promise.all(eaEmails.map(async (email) =>
         usingSql ? getAuthoritativeInterviewWeek(email, week) :

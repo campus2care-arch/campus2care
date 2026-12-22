@@ -1,4 +1,5 @@
 import type { Sql } from "postgres";
+import { isFounderEmail } from "./interview-founder";
 import { interviewStaffDatabase } from "./interview-staff-db";
 import { buildInterviewSlots, mondayForDate, type WeeklyConfirmation, type WeeklyWindows } from "./interview-availability";
 import { resolveStandingWindows } from "./interview-standing-hours";
@@ -129,7 +130,7 @@ function offeredStarts(row: WeekRow, weekStart: string): Set<string> {
 export async function generateSlotsFromAvailability(campus: Campus, weekStart: string, actor: string,
   db: Sql = interviewStaffDatabase()) {
   validWeek(weekStart);
-  if (actor !== "president@campus2care.org") throw new SlotError("founder_access_required");
+  if (!isFounderEmail(actor)) throw new SlotError("founder_access_required");
   return db.begin(async (tx) => {
     const people = await tx<WeekRow[]>`
       SELECT i.id, lower(i.workspace_email) AS email, i.team_role, i.lead_interviewer_id, i.allowed_campuses,
@@ -180,7 +181,7 @@ export async function generateSlotsFromAvailability(campus: Campus, weekStart: s
 /** Founder action: remove an open slot. Booked or claimed slots are never removed. */
 export async function removeOpenSlot(slotId: string, actor: string, db: Sql = interviewStaffDatabase()) {
   if (!/^[0-9a-f-]{36}$/i.test(slotId)) throw new SlotError("invalid_slot");
-  if (actor !== "president@campus2care.org") throw new SlotError("founder_access_required");
+  if (!isFounderEmail(actor)) throw new SlotError("founder_access_required");
   return db.begin(async (tx) => {
     const rows = await tx<{ lead_id: string; starts_at: Date }[]>`
       SELECT lead_id, starts_at FROM interview.schedule_slot WHERE id = ${slotId} FOR UPDATE`;
@@ -217,7 +218,7 @@ export async function recordReservationAttendance(
   }
   if (!["completed", "no_show", "not_recorded"].includes(outcome)) throw new SlotError("invalid_attendance");
   // Founder, or a chapter admin acting only on interviews their own team led (checked against the row below).
-  const founder = actor === "president@campus2care.org";
+  const founder = isFounderEmail(actor);
   if (!founder && (!chapter || (chapter.campus !== "BU" && chapter.campus !== "BC") || !chapter.leadId)) {
     throw new SlotError("founder_access_required");
   }

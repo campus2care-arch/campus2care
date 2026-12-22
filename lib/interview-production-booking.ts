@@ -13,6 +13,7 @@ import { mondayForDate } from "./interview-availability";
 import { postgresConflictCode } from "./interview-db";
 
 import { productionRealEnabled, productionRealConfig, assertProductionBookingIdentity } from "./interview-production-launch";
+import { founderEmails } from "./interview-founder";
 
 // Production-real mode is a separate explicit release. Canary-only routes
 // retain their original canary guards and cannot be widened by this adapter.
@@ -250,15 +251,8 @@ async function reserveProductionSlot(
         SELECT id FROM interview.schedule_slot
         WHERE lead_id=${input.interviewerId}
           AND starts_at=${start.toISOString()}::timestamptz
-          AND (approved_by='president@campus2care.org'
-            OR lower(approved_by)=lower(${lead.workspace_email})
-            OR (approved_by='ryan.daves@campus2care.org' AND campus='BC' AND EXISTS (
-              SELECT 1 FROM interview.interviewer owner
-              JOIN interview.schedule_participant participant ON participant.participant_id=owner.id
-              WHERE participant.slot_id=interview.schedule_slot.id
-                AND lower(owner.workspace_email)='ryan.daves@campus2care.org'
-                AND participant.role='shadow'
-                AND owner.lead_interviewer_id=interview.schedule_slot.lead_id)))
+          AND (lower(approved_by)=ANY(${founderEmails()}::text[])
+            OR lower(approved_by)=lower(${lead.workspace_email}))
         FOR SHARE
       `;
       if(slots.length!==1)throw new ProductionBookingError("founder_slot_not_approved");

@@ -80,6 +80,15 @@ test("chapter admins are refused for anyone outside their team, and nothing is s
   assert.deepEqual(saved,[]); assert.deepEqual(audits,[]);
 });
 
+test("a multi-campus shadower on the chapter admin's team can still be edited",async()=>{
+  ROSTER[ZAHA]={...ROSTER[ZAHA],campuses:["BC","BU"]};
+  const r=await get(RYAN,ZAHA);
+  assert.equal(r.status,200);
+  assert.equal(r.body.email,ZAHA);
+  assert.equal((await post(RYAN,ZAHA)).status,200);
+  resetRoster();
+});
+
 test("a chapter admin removed from the roster, or whose shadower was reassigned, loses on-behalf editing",async()=>{
   saved.length=0;
   ROSTER[ZAHA]={...ROSTER[ZAHA],leadId:"andrew-id"};

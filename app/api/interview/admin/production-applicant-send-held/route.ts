@@ -1,5 +1,6 @@
 import {NextRequest,NextResponse} from "next/server";
 import {staffFromRequest,interviewBaseOrigin} from "../../../../../lib/interview-auth";
+import {isFounderEmail,isFounderIdentity} from "../../../../../lib/interview-founder";
 import {productionInterviewDatabase} from "../../../../../lib/interview-production-db";
 import {applicantCampaignRunKey,applicantCampaignSendingAuthorized} from "../../../../../lib/interview-production-campaign-queue";
 import {CAMPAIGN_HELD_RETRY_AUTHORIZED,campaignSendLog,processProductionCampaignOutbox} from "../../../../../lib/interview-production-campaign-mail";
@@ -13,7 +14,7 @@ const reply=(status:number,data:object)=>NextResponse.json(data,{status,headers}
 export async function POST(request:NextRequest){
   if(process.env.VERCEL_ENV!=="production")return reply(404,{ok:false,error:"production_only"});
   const staff=staffFromRequest(request);
-  if(staff?.role!=="admin"||staff.email!=="president@campus2care.org")
+  if(!staff||!isFounderIdentity(staff))
     return reply(403,{ok:false,error:"founder_access_required"});
   if(request.headers.get("origin")!==interviewBaseOrigin(request)||
      !request.headers.get("content-type")?.startsWith("application/json"))
@@ -55,7 +56,7 @@ export async function POST(request:NextRequest){
       if(records.length!==emails.length||new Set(records.map(row=>row.email)).size!==emails.length)
         throw Error("held_invitation_not_retryable");
       for(const row of records){
-        if(row.approved_by!=="president@campus2care.org"||
+        if(!isFounderEmail(row.approved_by)||
            !["approved","running"].includes(row.manifest_state))
           throw Error("held_invitation_not_retryable");
         if(row.recipient_state==="sent"&&row.message_state==="accepted"&&row.outbox_state==="done"&&

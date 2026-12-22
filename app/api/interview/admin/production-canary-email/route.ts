@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { interviewBaseOrigin, staffFromRequest } from "../../../../../lib/interview-auth";
+import { isFounderIdentity } from "../../../../../lib/interview-founder";
 import { productionVerificationCanaryConfig } from "../../../../../lib/interview-production-verification-gate";
 import { issueProductionCanaryInvitation, ProductionCanaryInvitationError } from "../../../../../lib/interview-production-canary-invitation";
 import { requestProductionCanaryVerification, ProductionCanaryVerificationError } from "../../../../../lib/interview-production-canary-verification";
@@ -22,7 +23,8 @@ const error = (status: number, code: string) =>
  * Exactly the two fixed and independently allowlisted test records.
  */
 export async function POST(request: NextRequest) {
-  if (staffFromRequest(request)?.role !== "admin") return error(403, "admin_access_required");
+  const staff = staffFromRequest(request);
+  if (!staff || !isFounderIdentity(staff)) return error(403, "founder_access_required");
   try {
     if (!productionVerificationCanaryConfig().emailSendsApproved) {
       return error(403, "test_email_not_approved");
@@ -49,7 +51,7 @@ export async function POST(request: NextRequest) {
       : { campus: "BC" as const,
           email: "contact+interview-canary-bc@campus2care.org",
           pageId: "408d6c55a9de8164b8faf8d438c8fa71" };
-    const issued = await issueProductionCanaryInvitation(identity);
+    const issued = await issueProductionCanaryInvitation(identity, { actor: staff.email });
     const sent = await requestProductionCanaryVerification(issued.invitationToken);
     if (!sent.sent) return error(503, "test_email_delivery_uncertain");
     return NextResponse.json({

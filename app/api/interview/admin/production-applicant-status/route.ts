@@ -1,5 +1,6 @@
 import {NextRequest,NextResponse} from "next/server";
 import {staffFromRequest} from "../../../../../lib/interview-auth";
+import {isFounderIdentity} from "../../../../../lib/interview-founder";
 import {requireProductionAudienceReview,scanProductionApplicantPipelines} from "../../../../../lib/interview-production-applicant-review";
 import {productionAudienceReviewDatabase} from "../../../../../lib/interview-production-audience-facts";
 export const runtime="nodejs";
@@ -12,7 +13,7 @@ export async function GET(request:NextRequest){
   if(process.env.VERCEL_ENV!=="production")
     return NextResponse.json({ok:false,error:"not_found"},{status:404,headers});
   const identity=staffFromRequest(request);
-  if(identity?.role!=="admin"||identity.email!=="president@campus2care.org")
+  if(!isFounderIdentity(identity))
     return NextResponse.json({ok:false,error:"founder_access_required"},{status:403,headers});
   try {
     requireProductionAudienceReview();

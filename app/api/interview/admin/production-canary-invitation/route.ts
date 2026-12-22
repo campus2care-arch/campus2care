@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { interviewBaseOrigin, staffFromRequest } from "../../../../../lib/interview-auth";
+import { isFounderIdentity } from "../../../../../lib/interview-founder";
 import { productionVerificationCanaryConfig } from "../../../../../lib/interview-production-verification-gate";
 import { productionRealEnabled } from "../../../../../lib/interview-production-launch";
 import {
@@ -15,10 +16,11 @@ const headers = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
 const error = (status: number, code: string) =>
   NextResponse.json({ ok: false, error: code }, { status, headers });
 
-/** President-only test invitation. Does not send or preverify any invitation. */
+/** Founder-only test invitation. Does not send or preverify any invitation. */
 export async function POST(request: NextRequest) {
-  if (staffFromRequest(request)?.role !== "admin") {
-    return error(403, "admin_access_required");
+  const staff = staffFromRequest(request);
+  if (!staff || !isFounderIdentity(staff)) {
+    return error(403, "founder_access_required");
   }
   if (!productionRealEnabled()) {
     try { productionVerificationCanaryConfig(); }
@@ -45,7 +47,7 @@ export async function POST(request: NextRequest) {
     }
     const issued = await issueProductionCanaryInvitation({
       campus: input.campus, email: input.email, pageId: input.pageId,
-    });
+    }, { actor: staff.email });
     return NextResponse.json({ ok: true, ...issued }, { status: 201, headers });
   } catch (cause) {
     if (cause instanceof SyntaxError) return error(400, "invalid_canary_invitation");
