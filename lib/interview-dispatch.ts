@@ -2,6 +2,7 @@ import {queueSyntheticAppointmentReminders} from "./interview-reminders";
 import { sealInterviewSecret } from "./interview-secrets";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { interviewDatabase } from "./interview-db";
+import { owesWeekAnswer } from "./interview-weekly-confirmation";
 import { dueInterviewDispatches, routineOutreachDecision } from "./interview-dispatch-policy";
 import type { InterviewMessage } from "./interview-email";
 import { buildInterviewSlots, type WeeklyConfirmation } from "./interview-availability";
@@ -28,17 +29,17 @@ export async function dispatchSyntheticInterviewMessages(now=new Date()) {
       };
       let count=0, suppressions=0;
       if(run.kind.startsWith("ea_") || run.kind==="leadership_escalation") {
-        const staff=await tx<{id:string;workspace_email:string;status:string|null;has_template:boolean}[]>`SELECT i.id,i.workspace_email,w.status,(t.interviewer_id IS NOT NULL) AS has_template FROM interview.interviewer i LEFT JOIN interview.interviewer_week w ON w.interviewer_id=i.id AND w.week_start=${run.weekStart}::date LEFT JOIN interview.interviewer_template t ON t.interviewer_id=i.id WHERE i.active ORDER BY i.id LIMIT 201 FOR UPDATE OF i`;
+        const staff=await tx<{id:string;workspace_email:string;status:string|null;confirmed_at:Date|null;approval_source:string|null}[]>`SELECT i.id,i.workspace_email,w.status,w.confirmed_at,w.approval_source FROM interview.interviewer i LEFT JOIN interview.interviewer_week w ON w.interviewer_id=i.id AND w.week_start=${run.weekStart}::date WHERE i.active ORDER BY i.id LIMIT 201 FOR UPDATE OF i`;
         if(staff.length>200) throw new Error("roster_dispatch_limit");
-        const missing=staff.filter((ea)=>ea.has_template!==true && !["confirmed","unavailable"].includes(ea.status??""));
+        const missing=staff.filter((ea)=>owesWeekAnswer(run.weekStart,{status:ea.status,confirmedAt:ea.confirmed_at,approvalSource:ea.approval_source}));
         if(run.kind==="leadership_escalation") {
           await queue("bob@campus2care.org",randomUUID(),{kind:"leadership_escalation",missingCount:missing.length,link:process.env.INTERVIEW_BASE_URL+"/interview/admin"},"dispatch:"+run.runKey);
           count++;
         } else for(const ea of staff) {
-          if(ea.workspace_email!=="bob@campus2care.org" || (run.kind==="ea_reminder" && !missing.some((m)=>m.id===ea.id))) {suppressions++;continue;}
+          if(ea.workspace_email!=="bob@campus2care.org" || !missing.some((m)=>m.id===ea.id)) {suppressions++;continue;}
           const kind=run.kind==="ea_request"?"ea_request":"ea_reminder";
           await tx`INSERT INTO interview.availability_request(interviewer_id,week_start,kind) VALUES(${ea.id},${run.weekStart}::date,${kind==="ea_request"?"wednesday_request":"thursday_reminder"}) ON CONFLICT DO NOTHING`;
-          await queue(ea.workspace_email,ea.id,{kind,link:process.env.INTERVIEW_BASE_URL+"/interview/staff/availability"},"dispatch:"+run.runKey+":"+ea.id); count++;
+          await queue(ea.workspace_email,ea.id,{kind,weekStart:run.weekStart,link:process.env.INTERVIEW_BASE_URL+"/interview/staff/availability"},"dispatch:"+run.runKey+":"+ea.id); count++;
         }
       } else {
         // A staging applicant is enrolled explicitly through the synthetic invitation route.

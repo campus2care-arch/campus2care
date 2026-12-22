@@ -1,6 +1,7 @@
 import type { Sql, TransactionSql } from "postgres";
 import { buildInterviewSlots, type WeeklyConfirmation, type WeeklyWindows } from "./interview-availability";
 import { resolveStandingWindows } from "./interview-standing-hours";
+import { confirmedWindows, isWeekConfirmed } from "./interview-weekly-confirmation";
 import { instantToEasternLocal } from "./interview-timezone";
 import { isFounderEmail } from "./interview-founder";
 
@@ -30,8 +31,14 @@ export function bookableInterviewParticipants(team: InterviewTeam | undefined): 
   return [lead, ...shadows];
 }
 
-/** Explicit assignments are independent of a person's permission to host alone. */
-export async function readInterviewTeams(db: Sql | TransactionSql): Promise<InterviewTeam[]> {
+/**
+ * Explicit assignments are independent of a person's permission to host alone.
+ * New bookings need every offered person to have confirmed that exact week.
+ * `acceptedBooking` is for finishing an interview an applicant already booked:
+ * a missing weekly confirmation must never stall or drop that appointment.
+ */
+export async function readInterviewTeams(db: Sql | TransactionSql,
+  options: { acceptedBooking?: boolean } = {}): Promise<InterviewTeam[]> {
   const rows = await db<{
     id: string; revision: string; approved_by: string | null; campus: string; lead_id: string; starts_at: Date; participant_id: string;
     lead_interviewer_id: string | null; workspace_email: string; display_name: string; role: "lead" | "shadow";
@@ -39,9 +46,9 @@ export async function readInterviewTeams(db: Sql | TransactionSql): Promise<Inte
     status: WeeklyConfirmation["status"] | null; confirmed_at: Date | null;
     effective_windows: WeeklyConfirmation["recurringWindows"] | null;
     date_overrides: WeeklyConfirmation["overrides"] | null;
-    template_windows: WeeklyWindows[] | null;
+    template_windows: WeeklyWindows[] | null; approval_source?: string | null;
   }[]>`SELECT s.id,s.revision::text AS revision,s.approved_by,s.campus,s.lead_id,s.starts_at,p.participant_id,i.lead_interviewer_id,i.workspace_email,i.display_name,p.role,i.removed_at,i.staff_access,
-      w.status,w.confirmed_at,w.effective_windows,w.date_overrides,t.recurring_windows AS template_windows
+      w.status,w.confirmed_at,w.effective_windows,w.date_overrides,w.approval_source,t.recurring_windows AS template_windows
     FROM interview.schedule_slot s
     JOIN interview.schedule_participant p ON p.slot_id=s.id
     JOIN interview.interviewer i ON i.id=p.participant_id
@@ -59,21 +66,26 @@ export async function readInterviewTeams(db: Sql | TransactionSql): Promise<Inte
     // Removed staff or revoked sign-in never count toward an offered team, even on approved slots.
     const rostered = !row.removed_at && row.staff_access !== false;
     const weekStart = monday.toISOString().slice(0, 10);
-    const resolved = resolveStandingWindows(weekStart, row.status ? {
+    const week = {
       status: row.status, recurringWindows: row.effective_windows, overrides: row.date_overrides,
-      confirmedAt: row.confirmed_at?.toISOString() ?? null,
-    } : null, row.template_windows ? { recurringWindows: row.template_windows } : null);
+      confirmedAt: row.confirmed_at?.toISOString() ?? null, approvalSource: row.approval_source,
+    };
+    const committed = options.acceptedBooking === true || isWeekConfirmed(weekStart, week);
+    const windows = options.acceptedBooking === true
+      ? resolveStandingWindows(weekStart, row.status ? week : null,
+        row.template_windows ? { recurringWindows: row.template_windows } : null).windows
+      : confirmedWindows(weekStart, week);
     let covers = false;
-    if (resolved.source === "week" || resolved.source === "template") {
+    if (windows) {
       try {
         covers = buildInterviewSlots({
           eaId: row.workspace_email, weekStart, status: "confirmed",
           confirmedAt: row.confirmed_at?.toISOString() ?? "2026-01-01T00:00:00.000Z",
-          recurringWindows: resolved.windows, overrides: [],
+          recurringWindows: windows, overrides: [],
         }).some(slot => slot.date === local.date && slot.startMinute === local.minute);
       } catch { covers = false; }
     }
-    const available = rostered && (isFounderEmail(row.approved_by) || covers);
+    const available = rostered && committed && (isFounderEmail(row.approved_by) || covers);
     const team = teams.get(key) ?? { id: row.id, revision: row.revision, approvedBy: row.approved_by, campus: row.campus, leadId: row.lead_id, startsAt, participants: [] };
     team.participants.push({ id: row.participant_id, email: row.workspace_email, name: row.display_name, role: row.role, available, assignedLeadId: row.lead_interviewer_id });
     teams.set(key, team);

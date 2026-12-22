@@ -34,7 +34,7 @@ export default function InterviewTeamSchedule({week}:{week:string}) {
     <strong>{team.campus} · {eastern.format(new Date(team.startsAt))} ET</strong>
     <p>{team.participants.filter(p=>p.role==="lead").map(p=>p.name).join(", ")}{team.participants.some(p=>p.role==="shadow")?" · Shadowing: "+team.participants.filter(p=>p.role==="shadow").map(p=>p.name).join(", "):""}</p>
     {canManage&&team.founderApproved&&<button type="button" className="mt-2 underline" aria-label={"Edit shift "+team.campus+" "+eastern.format(new Date(team.startsAt))} onClick={()=>{const local=instantToEasternLocal(new Date(team.startsAt));setStart(local.date+"T"+String(Math.floor(local.minute/60)).padStart(2,"0")+":"+String(local.minute%60).padStart(2,"0"));setLead(team.participants.find(p=>p.role==="lead")?.email??"");setShadows(team.participants.filter(p=>p.role==="shadow").map(p=>p.email).join(", "));setEdit(team);setNotice("");}}>Edit unbooked shift</button>}
-    {team.participants.some(p=>!p.available)&&<p className="text-amber-800">Paused: a participant has withdrawn or revised availability.</p>}
+    {team.participants.some(p=>!p.available)&&<p className="text-amber-800">Not open for new bookings: a participant has not confirmed this week, or has changed their hours.</p>}
    </li>)}</ul>
   </>}
  </section>;

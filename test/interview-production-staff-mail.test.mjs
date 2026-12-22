@@ -14,7 +14,8 @@ function fixture(kind="ea_request",options={}){
     }
     if(text.includes("FROM interview.interviewer i"))return options.staff ?? [
       {id:"22222222-2222-2222-2222-222222222222",workspace_email:"cori@campus2care.org",status:null},
-      {id:"33333333-3333-3333-3333-333333333333",workspace_email:"sophia@campus2care.org",status:"confirmed"},
+      {id:"33333333-3333-3333-3333-333333333333",workspace_email:"sample.lead@campus2care.org",status:"confirmed",
+        confirmed_at:new Date("2026-10-28T20:00:00Z"),approval_source:"ea"},
     ];
     if(text.includes("INSERT INTO interview.message")){
       queued.push({key:args[0],email:args[1],kind:args[2],objectId:args[3],payload:args[4]});
@@ -42,12 +43,13 @@ test("production staff notifications need separately approved flag",async()=>{
   await assert.rejects(f.service.queueDueProductionStaffEmails(f.tx),/not_approved/);
   assert.equal(f.queued.length,0);
 });
-test("Wednesday requests reach authorized EA roster entries exactly once per key",async()=>{
+test("Wednesday requests reach outstanding roster entries exactly once per key",async()=>{
   const f=fixture("ea_request");
-  assert.equal(await f.service.queueDueProductionStaffEmails(f.tx),2);
+  assert.equal(await f.service.queueDueProductionStaffEmails(f.tx),1);
   assert.equal(await f.service.queueDueProductionStaffEmails(f.tx),0);
-  assert.equal(f.queued.length,2);
-  assert.deepEqual(f.queued.map(x=>x.kind),["ea_request","ea_request"]);
+  assert.equal(f.queued.length,1);
+  assert.deepEqual(f.queued.map(x=>x.kind),["ea_request"]);
+  assert.equal(f.queued[0].payload.weekStart,"2026-11-02");
   assert.match(f.queued[0].key,/^dispatch:ea_request:2026-10-29:/);
   const roster=f.queries.find(sql=>sql.includes("FROM interview.interviewer i"));
   assert.match(roster,/i\.role IN \('ea','admin'\)/);
@@ -81,7 +83,7 @@ test("staff outbox claim uses the same admin, access, and workspace filter",asyn
     throw Error("must not send");
   }),{claimed:0,done:0,reconciliation:0});
   const claim=seen.find(sql=>sql.includes("WITH candidate AS"));
-  assert.match(claim,/i\.role IN \('ea','admin'\) AND i\.active/);
+  assert.match(claim,/i\.role IN \('ea','admin'\) AND \(i\.active OR i\.team_role='shadow'\)/);
   assert.match(claim,/i\.staff_access AND i\.removed_at IS NULL/);
   assert.match(claim,/i\.workspace_email LIKE '%@campus2care\.org'/);
   assert.match(claim,/authorizedRole|m\.recipient_ref=i\.workspace_email/);
@@ -92,14 +94,41 @@ test("Thursday reminder skips staff with confirmed weekly availability",async()=
   assert.equal(f.queued[0].email,"cori@campus2care.org");
   assert.equal(f.queries.some(sql=>/INSERT INTO interview\.interviewer_(week|template)|UPDATE interview\.interviewer_week/.test(sql)),false);
 });
-test("Thursday reminder does not treat a standing template as a missing week",async()=>{
+test("Thursday reminder still reaches staff whose only hours are a template or an older copied week",async()=>{
+  const row=(n,extra)=>({id:`${n}2222222-2222-2222-2222-222222222222`,workspace_email:`staff${n}@campus2care.org`,
+    status:null,confirmed_at:null,approval_source:null,...extra});
   const f=fixture("ea_reminder",{staff:[
-    {id:"22222222-2222-2222-2222-222222222222",workspace_email:"cayla.mckay@campus2care.org",status:null,has_template:true},
-    {id:"33333333-3333-3333-3333-333333333333",workspace_email:"hannah.dooley@campus2care.org",status:null,has_template:false},
+    row(1,{has_template:true}),
+    row(2,{status:"confirmed",confirmed_at:new Date("2026-10-15T15:00:00Z"),approval_source:"ea"}),
+    row(3,{status:"unavailable",confirmed_at:new Date("2026-10-01T15:00:00Z"),approval_source:"ea"}),
+    row(4,{status:"confirmed",confirmed_at:new Date("2026-10-15T15:00:00Z"),approval_source:"founder"}),
+    row(5,{status:"confirmed",confirmed_at:new Date("2026-10-27T15:00:00Z"),approval_source:"ea"}),
   ]});
-  assert.equal(await f.service.queueDueProductionStaffEmails(f.tx),1);
-  assert.equal(f.queued[0].email,"hannah.dooley@campus2care.org");
+  assert.equal(await f.service.queueDueProductionStaffEmails(f.tx),2);
+  assert.deepEqual(f.queued.map(x=>x.email),["staff1@campus2care.org","staff2@campus2care.org"]);
   assert.equal(f.queries.some(sql=>/INSERT INTO interview\.interviewer_(week|template)|UPDATE interview\.interviewer_week/.test(sql)),false);
+});
+test("a queued request is dropped when staff already answered or the deadline passed",async()=>{
+  const run=async(answer,now)=>{
+    const f=fixture("ea_reminder");let claims=0,sent=0;const codes=[];
+    const db=async(parts,...args)=>{
+      const sql=parts.join("?");
+      if(sql.includes("WITH candidate AS"))return claims++?[]:[{id:"job",operation_key:"dispatch:ea_reminder:2026-10-29:p1",
+        message_id:"message",kind:"ea_reminder",recipient_ref:"staff1@campus2care.org",object_id:"p1",payload:{weekStart:"2026-11-02"}}];
+      if(sql.includes("FROM interview.interviewer_week"))return answer?[answer]:[];
+      if(sql.includes("last_error_code=?")){codes.push(args[0]);return [];}
+      if(sql.includes("SET state='reconcile_required'"))return [{id:"message"}];
+      return [];
+    };
+    db.begin=fn=>fn(db);
+    await f.service.processProductionStaffOutbox(db,2,async()=>{sent++;return "gmail-id-1";},new Date(now));
+    return {sent,codes};
+  };
+  const morning="2026-10-29T13:05:00Z";
+  assert.deepEqual(await run(null,morning),{sent:1,codes:[]});
+  assert.deepEqual(await run({status:"confirmed",confirmed_at:new Date("2026-10-29T13:01:00Z"),approval_source:"ea"},morning),
+    {sent:0,codes:["staff_already_answered"]});
+  assert.deepEqual(await run(null,"2026-10-29T21:00:00Z"),{sent:0,codes:["staff_confirmation_closed"]});
 });
 test("leadership escalation does not require a fake president interviewer row",async()=>{
   const f=fixture("leadership_escalation");

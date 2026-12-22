@@ -1,20 +1,23 @@
 import { instantToEasternLocal } from "./interview-timezone";
 import { mondayForDate } from "./interview-availability";
+import { CONFIRMATION_CUTOFF_MINUTE } from "./interview-weekly-confirmation";
 export type InterviewDispatchKind = "ea_request" | "ea_reminder" | "leadership_escalation" | "applicant_friday" | "applicant_sunday" | "applicant_monday";
 const schedules: Array<{ day: number; minute: number; kind: InterviewDispatchKind }> = [
-  { day:3, minute:15*60, kind:"ea_request" }, { day:4, minute:18*60, kind:"ea_reminder" },
+  { day:3, minute:15*60, kind:"ea_request" }, { day:4, minute:9*60, kind:"ea_reminder" },
   { day:5, minute:11*60, kind:"leadership_escalation" }, { day:5, minute:14*60, kind:"applicant_friday" },
   { day:0, minute:17*60, kind:"applicant_sunday" }, { day:1, minute:9*60, kind:"applicant_monday" },
 ];
 /** One local-day key tolerates repeated scheduler calls and UTC offset changes.
  * Applicant batches start only between their scheduled time and 8 p.m. Eastern;
  * a missed run is left for the next scheduled day instead of starting overnight.
+ * The Thursday reminder never starts after the 5 p.m. deadline it announces.
  */
 export function dueInterviewDispatches(now: Date) {
   const local = instantToEasternLocal(now);
   const day = new Date(local.date + "T12:00:00Z").getUTCDay();
   return schedules.filter((item) => item.day === day && local.minute >= item.minute &&
-    (!item.kind.startsWith("applicant_") || local.minute < 20 * 60)).map((item) => {
+    (!item.kind.startsWith("applicant_") || local.minute < 20 * 60) &&
+    (item.kind !== "ea_reminder" || local.minute < CONFIRMATION_CUTOFF_MINUTE)).map((item) => {
     const target = new Date(mondayForDate(local.date) + "T12:00:00Z");
     if (day !== 1) target.setUTCDate(target.getUTCDate() + 7);
     return { kind:item.kind, runKey:item.kind + ":" + local.date, weekStart:target.toISOString().slice(0,10) };
