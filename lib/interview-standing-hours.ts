@@ -11,9 +11,6 @@ export type StoredStandingWeek = {
   confirmedAt: string | null;
 };
 
-/** How many Mondays a save carries forward, covering the staff week picker and the booking window. */
-export const STANDING_WEEK_COUNT = 6;
-
 export function windowsByWeekday(rows: WeeklyWindows[] | null | undefined): WeeklyWindows[] {
   const days: TimeWindow[][] = [[], [], [], [], [], [], []];
   for (const day of rows ?? []) {
@@ -50,7 +47,8 @@ export function projectWeek(
 }
 
 /**
- * Hours the scheduler and the availability page both use.
+ * Hours to show on the availability page as a starting point. Never offer these for
+ * booking: use confirmedWindows, which requires a confirmation for that exact week.
  * An explicit "no interviews" week stays empty. A missing week, or a confirmed
  * week whose stored windows are blank, uses the recurring template. A confirmed
  * week that only put hours in date overrides still counts those hours.
@@ -114,16 +112,4 @@ export function blankStandingSave(input: {
     overrides: input.overrides ?? [],
   });
   return !weekdaysHaveHours(stored.recurringWindows);
-}
-
-export function standingWeekStarts(fromMonday: string, count = STANDING_WEEK_COUNT): string[] {
-  if (mondayForDate(fromMonday) !== fromMonday) throw new Error("week_must_start_monday");
-  if (!Number.isInteger(count) || count < 1 || count > 12) throw new Error("invalid_week_horizon");
-  const weeks: string[] = [];
-  for (let offset = 0; offset < count; offset += 1) {
-    const day = new Date(fromMonday + "T00:00:00.000Z");
-    day.setUTCDate(day.getUTCDate() + offset * 7);
-    weeks.push(day.toISOString().slice(0, 10));
-  }
-  return weeks;
 }

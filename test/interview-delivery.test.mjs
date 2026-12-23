@@ -34,6 +34,14 @@ test('dispatch times follow local Eastern time on both sides of DST',()=>{
   assert.equal(policy.dueInterviewDispatches(new Date('2026-10-28T19:00:00Z'))[0].kind,'ea_request');
   assert.equal(policy.dueInterviewDispatches(new Date('2026-11-04T19:59:00Z')).length,0);
   assert.equal(policy.dueInterviewDispatches(new Date('2026-11-04T20:00:00Z'))[0].kind,'ea_request');
+  // Thursday: 9 AM Eastern in both daylight and standard time, never after the 5 PM deadline.
+  assert.equal(policy.dueInterviewDispatches(new Date('2026-10-29T12:59:00Z')).length,0);
+  assert.deepEqual(policy.dueInterviewDispatches(new Date('2026-10-29T13:00:00Z')),
+    [{kind:'ea_reminder',runKey:'ea_reminder:2026-10-29',weekStart:'2026-11-02'}]);
+  assert.equal(policy.dueInterviewDispatches(new Date('2026-12-24T13:59:00Z')).length,0);
+  assert.equal(policy.dueInterviewDispatches(new Date('2026-12-24T14:00:00Z'))[0].kind,'ea_reminder');
+  assert.equal(policy.dueInterviewDispatches(new Date('2026-12-24T21:59:00Z'))[0].kind,'ea_reminder');
+  assert.equal(policy.dueInterviewDispatches(new Date('2026-12-24T22:00:00Z')).length,0);
   assert.equal(policy.dueInterviewDispatches(new Date('2026-11-01T22:00:00Z'))[0].weekStart,'2026-11-02');
   assert.equal(policy.dueInterviewDispatches(new Date('2026-11-02T14:00:00Z'))[0].weekStart,'2026-11-02');
   assert.deepEqual(policy.dueInterviewDispatches(new Date('2026-11-06T19:00:00Z')).map(x=>x.kind),['leadership_escalation','applicant_friday']);

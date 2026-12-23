@@ -104,6 +104,10 @@ export async function readLiveInterviewSlots(token:string,reservationId?:string,
       AND s.starts_at<${now}::timestamptz + interval '40 days'
       AND (s.starts_at AT TIME ZONE 'America/New_York')::date > ${todayEastern}::date
       AND ${inv.campus}=ANY(i.allowed_campuses)
+      AND EXISTS (SELECT 1 FROM interview.interviewer_week w WHERE w.interviewer_id=s.lead_id
+        AND w.week_start=date_trunc('week',s.starts_at AT TIME ZONE 'America/New_York')::date
+        AND w.status='confirmed' AND (w.approval_source='founder'
+        OR w.confirmed_at>=((w.week_start-7)::timestamp AT TIME ZONE 'America/New_York')))
       AND NOT EXISTS (
         SELECT 1 FROM interview.schedule_participant sp
         JOIN interview.slot_claim sc ON sc.interviewer_id=sp.participant_id
@@ -163,6 +167,31 @@ export async function readLiveInterviewSlots(token:string,reservationId?:string,
     if(slots.length>=60)break;
   }
   return slots;
+}
+export type NoInterviewSlotsReason="awaiting_confirmation"|"all_times_taken";
+/** Why the list above is empty, in terms an applicant can act on. Names no staff. */
+export async function explainNoInterviewSlots(token:string,reservationId?:string,deps:Dependencies={}):Promise<NoInterviewSlotsReason>{
+  productionRealConfig();
+  const db=deps.db??productionInterviewDatabase();
+  if(reservationId&&!uuid(reservationId))throw new LiveInterviewError("invalid_reschedule_request",400);
+  const inv=await invitation(db,token,false,reservationId??null);
+  const current=deps.now??new Date();
+  const now=current.toISOString();
+  const rows=await db<{confirmed:number}[]>`
+    SELECT count(*)::int AS confirmed
+    FROM interview.schedule_slot s JOIN interview.interviewer i ON i.id=s.lead_id
+    WHERE (lower(s.approved_by)=ANY(${founderEmails()}::text[])
+      OR lower(s.approved_by)=lower(i.workspace_email))
+      AND s.approved_at IS NOT NULL AND i.active=true
+      AND i.weekly_capacity_limit>0 AND s.starts_at>${now}::timestamptz + interval '30 minutes'
+      AND s.starts_at<${now}::timestamptz + interval '40 days'
+      AND (s.starts_at AT TIME ZONE 'America/New_York')::date > ${instantToEasternLocal(current).date}::date
+      AND ${inv.campus}=ANY(i.allowed_campuses)
+      AND EXISTS (SELECT 1 FROM interview.interviewer_week w WHERE w.interviewer_id=s.lead_id
+        AND w.week_start=date_trunc('week',s.starts_at AT TIME ZONE 'America/New_York')::date
+        AND w.status='confirmed' AND (w.approval_source='founder'
+        OR w.confirmed_at>=((w.week_start-7)::timestamp AT TIME ZONE 'America/New_York')))`;
+  return (rows[0]?.confirmed??0)>0?"all_times_taken":"awaiting_confirmation";
 }
 /** Opt-out affects outreach only. Existing confirmed reservations remain
  * cancellable and staff can still reach the applicant by direct reply.

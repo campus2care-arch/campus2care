@@ -61,19 +61,18 @@ test("a missing or blank confirmation does not erase standing hours", () => {
   assert.equal(hours.weekdaysHaveHours(optedOut.windows), false);
 });
 
-test("Wednesday and Thursday staff mail say hours carry forward and do not ask for reconfirmation", () => {
+test("Wednesday and Thursday staff mail ask for confirmation by Thursday 5 PM Eastern", () => {
   process.env.INTERVIEW_BASE_URL = "https://www.campus2care.org";
   for (const kind of ["ea_request", "ea_reminder"]) {
-    const text = mail.renderInterviewMessage({
+    const view = mail.renderInterviewMessage({
       operationKey: "dispatch:" + kind + ":2026-11-11:person01",
-      recipient: CAYLA, kind,
+      recipient: CAYLA, kind, weekStart: WEEK,
       link: "https://www.campus2care.org/interview/staff/availability",
-    }).text;
-    assert.match(text, /carry forward automatically/i);
-    assert.match(text, /do not need to reconfirm/i);
-    assert.match(text, /does not clear your hours/i);
-    assert.doesNotMatch(text, /confirm next week/i);
-    assert.doesNotMatch(text, /require weekly confirmation/i);
+    });
+    assert.match(view.subject, /confirm your Campus2Care interview hours/i);
+    assert.match(view.text, /the week of Monday, November 16 by Thursday at 5:00 PM Eastern Time/);
+    assert.match(view.text, /already booked stay as they are/);
+    assert.doesNotMatch(view.text, /carry forward|do not need to reconfirm|repeat every week/i);
   }
 });
 
@@ -103,7 +102,7 @@ test("the availability page explains a blank save instead of clearing future wee
   assert.match(page, /No interviews during selected week/);
 });
 
-test("saving a confirmed week stores the editor hours, writes the template, and carries later weeks", async () => {
+test("saving a confirmed week stores the editor hours, writes the template, and confirms no other week", async () => {
   const writes = [];
   const published = [];
   const db = async (parts, ...values) => {
@@ -137,9 +136,9 @@ test("saving a confirmed week stores the editor hours, writes the template, and 
   assert.deepEqual(weekInsert.values[4][0].windows, [{ startMinute: 480, endMinute: 630 }]);
   assert.deepEqual(weekInsert.values[5], []);
   assert.equal(writes.some((query) => query.sql.includes("INSERT INTO interview.interviewer_template")), true);
-  assert.ok(published.includes(WEEK));
-  assert.ok(published.includes("2026-11-23"));
-  assert.equal(published.includes("2026-11-09"), false);
+  assert.deepEqual(published, [WEEK]);
+  const weekWrites = writes.filter((query) => /(INSERT INTO|UPDATE) interview\.interviewer_week/.test(query.sql));
+  assert.equal(weekWrites.length, 1);
 });
 
 test("marking one week unavailable does not replace the template with blanks", async () => {
@@ -184,6 +183,6 @@ test("a confirmed save with no hours is rejected before any week or future slot 
     eaId: CAYLA, weekStart: WEEK, status: "confirmed", confirmedAt: "2026-11-13T23:17:25.529Z",
     recurringWindows: emptyWeek(), overrides: [],
   }, null), /empty_availability_windows/);
-  await assert.rejects(() => service.saveDbInterviewTemplate(CAYLA, emptyWeek(), null, WEEK), /empty_availability_windows/);
+  await assert.rejects(() => service.saveDbInterviewTemplate(CAYLA, emptyWeek(), null), /empty_availability_windows/);
   assert.equal(began, false);
 });

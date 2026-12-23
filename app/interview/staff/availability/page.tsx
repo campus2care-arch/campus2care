@@ -6,6 +6,7 @@ import Image from "next/image";
 import Link from "next/link";
 import logo from "../../../../public/images/C2C-logo.png";
 import { interviewWeekChoices } from "../../../../lib/interview-week-choice";
+import { confirmationCutoffAt, confirmationOpensAt } from "../../../../lib/interview-weekly-confirmation";
 import {
   buildInterviewSlots, dateInWeek, type WeeklyWindows,
   type TimeWindow, type WeeklyConfirmation, type InterviewSlot,
@@ -23,6 +24,7 @@ type Payload = {
   standingWindows?: WeeklyWindows[];
   standingSource?: "unavailable" | "week" | "template" | "none";
   savedAt?: string | null;
+  weekConfirmed?: boolean;
   templateUpdatedAt?: string | null;
   publication?: {created:number;removed:number;awaitingTeam:number;attached?:number;detached?:number};
   conflictedBookings?: number;
@@ -69,6 +71,7 @@ export default function StaffAvailabilityPage() {
   const [savedDays, setSavedDays] = useState<TimeWindow[][]>(emptyWeek);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [standingSource, setStandingSource] = useState<NonNullable<Payload["standingSource"]>>("none");
+  const [weekConfirmed, setWeekConfirmed] = useState(false);
   const pendingNotice = useRef("");
   const [confirmation, setConfirmation] = useState<WeeklyConfirmation | null>(null);
   const [templateRevision, setTemplateRevision] = useState<string | null>(null);
@@ -125,6 +128,7 @@ export default function StaffAvailabilityPage() {
         const copy = (rows: TimeWindow[][]) => rows.map((items) => items.map((item) => ({ ...item })));
         setSavedDays(copy(shown)); setDays(copy(shown));
         setSavedAt(data.savedAt ?? data.templateUpdatedAt ?? null);
+        setWeekConfirmed(data.weekConfirmed === true);
         setStandingSource(data.standingSource ?? (data.template ? "template" : "none"));
         setPhase("ready");
       })
@@ -161,6 +165,10 @@ export default function StaffAvailabilityPage() {
     }
   }, [savedDays, savedAt, email, week]);
   const noInterviewsThisWeek = standingSource === "unavailable" || confirmation?.status === "unavailable";
+  const easternDay = (at: Date) => at.toLocaleString("en-US", {
+    timeZone: "America/New_York", weekday: "long", month: "long", day: "numeric" });
+  const opensLater = confirmationOpensAt(week).getTime() > Date.now();
+  const pastCutoff = confirmationCutoffAt(week).getTime() <= Date.now();
   const previewSlots = noInterviewsThisWeek ? [] : slotPreview.slots;
   const displayedHours = noInterviewsThisWeek ? 0 : savedHours;
   const savedLabel = savedAt
@@ -249,10 +257,12 @@ export default function StaffAvailabilityPage() {
           (data.publication.awaitingTeam ? ` ${data.publication.awaitingTeam} time(s) were skipped because the lead is already booked then.` : "")
         : "";
       pendingNotice.current = (action === "template"
-        ? "Saved. Later weeks use these hours. This founder-approved week was left as published."
+        ? "Saved as your usual hours. You still confirm each later week. This founder-approved week was left as published."
         : status === "confirmed"
-          ? "Saved. These hours repeat every week until you change them."
-          : "No interviews for this week. Your saved hours for other weeks were kept.") +
+          ? opensLater
+            ? "Hours saved for this week, but not confirmed yet. Confirm them from " + easternDay(confirmationOpensAt(week)) + "."
+            : "Confirmed for this week only. These hours will be filled in for you next week, when you confirm again."
+          : "No interviews for this week. Your usual hours were kept for later weeks.") +
         (currentWeek && action !== "template" ? " Existing appointments were not canceled or moved." : "") +
         published + conflictNote;
       setAcknowledgeCurrentWeek(false);
@@ -289,7 +299,7 @@ export default function StaffAvailabilityPage() {
         <div className="mb-8">
           <span className="text-xs font-black uppercase tracking-[.15em] text-[#b3131b]">Staff schedule</span>
           <h1 className="mt-2 text-3xl font-black tracking-tight sm:text-5xl">Interview availability</h1>
-          <p className="mt-3 max-w-2xl text-base text-stone-600">Save your hours once. They repeat every week and are what the scheduler uses. You do not need to confirm each week. Marking one week as no interviews does not erase the rest. An interview needs a lead. A shadower is added only when their saved hours overlap that time.</p>
+          <p className="mt-3 max-w-2xl text-base text-stone-600">Confirm your hours each week by Thursday at 5:00 PM Eastern Time for the following week. Your usual hours are filled in for you. If you don’t confirm, no new interviews are booked with you that week. Interviews already booked stay in place. Marking one week as no interviews does not erase your usual hours. An interview needs a lead. A shadower is added only when their confirmed hours overlap that time.</p>
         </div>
 
         {phase === "loading" && <div className="rounded-2xl border border-black/10 bg-white p-8">Loading your schedule…</div>}
@@ -336,7 +346,7 @@ export default function StaffAvailabilityPage() {
               </label>
             </div>
             <p className="mt-3 text-xs text-stone-600">
-              Saving applies from the selected week forward. A week marked no interviews, and a founder-approved week, stay as they are.
+              Confirming applies to the selected week only. Your hours are remembered as a starting point for later weeks.
             </p>
           </fieldset>
           {currentWeek && <section role="alert" className="mb-5 rounded-xl border border-amber-400 bg-amber-50 p-5 text-sm text-amber-950">
@@ -350,7 +360,7 @@ export default function StaffAvailabilityPage() {
             </label>}
           </section>}
           {founderManaged && <p role="status" className="mb-5 rounded-xl border border-blue-300 bg-blue-50 p-4 font-semibold text-blue-950">
-            Founder-approved for {week} to {atDate(week, 6)}. Existing published interview times are protected and are not replaced. Saving hours updates later weeks only.
+            Founder-approved for {week} to {atDate(week, 6)}. Existing published interview times are protected and are not replaced. Saving updates your usual hours only.
           </p>}
           <InterviewTeamSchedule key={week + confirmationRevision} week={week} />
           {confirmationSource === "legacy_blob" && <div role="status"
@@ -361,12 +371,17 @@ export default function StaffAvailabilityPage() {
           </div>}
           <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="rounded-2xl border border-black/10 bg-white p-5"><p className="text-xs font-bold uppercase text-stone-500">Schedule status</p>
-              <p className="mt-2 text-xl font-black">{approvalSource === "founder" ? "Founder-approved" : noInterviewsThisWeek ? "No interviews" : savedAt ? "Saved" : "Not saved"}</p>
-              <p className="mt-1 text-xs text-stone-600">{savedLabel}</p></div>
-            <div className="rounded-2xl border border-black/10 bg-white p-5"><p className="text-xs font-bold uppercase text-stone-500">Hours on the schedule</p>
+              <p className="mt-2 text-xl font-black">{approvalSource === "founder" ? "Founder-approved" : noInterviewsThisWeek ? "No interviews" : weekConfirmed ? "Confirmed" : "Not confirmed"}</p>
+              <p className="mt-1 text-xs text-stone-600">{savedLabel}</p>
+              {!weekConfirmed && !noInterviewsThisWeek && <p className="mt-1 text-xs font-semibold text-amber-800">
+                {opensLater ? "You can confirm this week from " + easternDay(confirmationOpensAt(week)) + "."
+                  : pastCutoff ? "The Thursday 5:00 PM deadline has passed. You are closed to new bookings until you confirm."
+                  : "Confirm by " + easternDay(confirmationCutoffAt(week)) + " at 5:00 PM ET to be offered for interviews."}
+              </p>}</div>
+            <div className="rounded-2xl border border-black/10 bg-white p-5"><p className="text-xs font-bold uppercase text-stone-500">{weekConfirmed ? "Hours on the schedule" : "Hours to confirm"}</p>
               <p className="mt-2 text-xl font-black">{displayedHours.toFixed(1)} hours</p>
               {noInterviewsThisWeek && <p className="mt-1 text-xs text-stone-600">
-                This week offers no interviews. Saved hours for other weeks stay in place.
+                This week offers no interviews. Your usual hours are kept for later weeks.
               </p>}
               {dirty && <p className="mt-1 text-xs text-amber-800">Unsaved edits are not on the schedule yet.</p>}
             </div>
@@ -379,7 +394,7 @@ export default function StaffAvailabilityPage() {
             <div className="mb-6">
               <h2 className="text-xl font-black">Your weekly hours</h2>
               <p className="mt-1 text-sm font-semibold text-stone-700" role="status">{savedLabel}{dirty ? " · unsaved edits" : ""}</p>
-              <p className="mt-1 text-sm text-stone-600">All times Eastern. These are the hours stored for the scheduler. Add a window or leave a day empty, then save. You do not confirm again each week.</p>
+              <p className="mt-1 text-sm text-stone-600">All times Eastern. Add a window or leave a day empty, then confirm. These hours open for booking only after you confirm this week.</p>
             </div>
             <fieldset disabled={saving} aria-label="Weekly time windows" className="divide-y divide-stone-200">
               {DAYS.map((day, i) => <div key={day} className="grid gap-3 py-4 sm:grid-cols-[150px_1fr]">
@@ -409,7 +424,7 @@ export default function StaffAvailabilityPage() {
               </p>
               {noInterviewsThisWeek ? (
                 <p role="status" className="mt-4 rounded-lg bg-white p-4 text-sm font-semibold">
-                  0 interviews offered this week. Other weeks still use your saved hours.
+                  0 interviews offered this week. Your usual hours are kept for later weeks.
                 </p>
               ) : !slotPreview.valid ? (
                 <p role="alert" className="mt-4 rounded-lg bg-amber-50 p-4 text-sm text-amber-900">
@@ -446,7 +461,7 @@ export default function StaffAvailabilityPage() {
                 </div>
               )}
               <p className="mt-4 text-xs text-stone-600">
-                A lead&apos;s saved hours become bookable slots. A shadower is attached when their saved hours cover that time. Booked interviews are not moved.
+                A lead&apos;s confirmed hours become bookable slots. A shadower is attached when their confirmed hours cover that time. A lead can interview without a shadower. Booked interviews are not moved.
               </p>
             </section>
             {error && <p role="alert" className="mt-5 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
@@ -454,7 +469,7 @@ export default function StaffAvailabilityPage() {
             <div className="mt-6 flex flex-wrap gap-3 border-t border-stone-200 pt-6">
               <button disabled={saving || (!founderManaged && currentWeek && !acknowledgeCurrentWeek)}
                 onClick={() => void save(founderManaged ? "template" : "confirm")} className="button button-primary disabled:opacity-50">
-                {saving ? "Saving…" : "Save my hours"}
+                {saving ? "Saving…" : founderManaged ? "Save my usual hours" : "Confirm my hours for this week"}
               </button>
               <button disabled={saving || founderManaged || (currentWeek && !acknowledgeCurrentWeek)}
                 onClick={() => void save("confirm", "unavailable")} className="button button-secondary disabled:opacity-50">
@@ -462,8 +477,8 @@ export default function StaffAvailabilityPage() {
               </button>
             </div>
             <p className="mt-4 text-xs text-stone-500">
-              Saving writes the hours on this page and repeats them from {week} forward. Previously booked interviews stay on their original calendars.
-              An active lead&apos;s open times are published. A shadower is added only when their saved hours overlap. A founder-managed week is not replaced.
+              Confirming covers {week} to {atDate(week, 6)} only. Previously booked interviews stay on their original calendars.
+              An active lead&apos;s open times are published. A shadower is added only when their confirmed hours overlap. A founder-managed week is not replaced.
             </p>
           </section>
         </>}
