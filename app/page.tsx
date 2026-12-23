@@ -2,8 +2,6 @@ import Image, { type StaticImageData } from "next/image";
 
 import logo from "../public/images/C2C-logo.png";
 import andrew from "../public/images/Andrew.jpg";
-import meghan from "../public/images/Meghan.jpg";
-import josh from "../public/images/Josh.jpg";
 import drCharland from "../public/images/DrCharland.png";
 import workshopConversation from "../public/images/events/workshop-sept13-1.webp";
 import workshopCollaboration from "../public/images/events/workshop-sept13-2.webp";
@@ -119,17 +117,6 @@ const leadership: Array<{
     name: "Andrew Makar",
     title: "Founder & President",
     image: andrew,
-  },
-  {
-    name: "Meghan Kelly",
-    title: "Co-Vice President",
-    image: meghan,
-    imageClass: "object-[center_20%]",
-  },
-  {
-    name: "Joshua Mueller",
-    title: "Co-Vice President",
-    image: josh,
   },
   {
     name: "Dr. Danuta Charland",
@@ -516,7 +503,7 @@ export default function Home() {
               <p className="eyebrow">Leadership</p>
               <h2 className="section-title mt-5">Built by students. Strengthened by guidance.</h2>
             </div>
-            <div className="reveal-stagger mt-14 grid grid-cols-2 gap-x-5 gap-y-10 lg:grid-cols-4 lg:gap-8">
+            <div className="reveal-stagger mt-14 grid max-w-3xl grid-cols-2 gap-x-5 gap-y-10 lg:gap-8">
               {leadership.map((person) => (
                 <article key={person.name} data-reveal="up">
                   <div className="relative aspect-[4/5] overflow-hidden rounded-[1.5rem] bg-[#d8d8d2]">
@@ -524,7 +511,7 @@ export default function Home() {
                       src={person.image}
                       alt={person.name}
                       fill
-                      sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, 25vw"
+                      sizes="(max-width: 768px) 50vw, 380px"
                       className={`object-cover ${person.imageClass ?? "object-center"}`}
                     />
                   </div>
