@@ -208,7 +208,7 @@ export async function processProductionCampaignOutbox(db:Sql=productionInterview
       if(mode==="held"){
         await db.begin(async tx=>{
           await tx.unsafe("UPDATE interview.integration_outbox SET state='reconcile_required',"+
-            "lease_until=NULL,last_error_code=$2,payload_ref=COALESCE(payload_ref,'{}'::jsonb)||$3::jsonb,"+
+            "lease_until=NULL,last_error_code=$2,payload_ref=COALESCE(payload_ref,'{}'::jsonb)||$3::text::jsonb,"+
             "updated_at=now() WHERE id=$1 AND state='processing'",[job.id,code,detail]);
           await tx.unsafe("UPDATE interview.message SET state='reconcile_required' "+
             "WHERE id=$1 AND state='queued'",[job.message_id]);
@@ -223,7 +223,7 @@ export async function processProductionCampaignOutbox(db:Sql=productionInterview
         await db.begin(async tx=>{
           await tx.unsafe("UPDATE interview.integration_outbox SET state='queued',lease_until=NULL,"+
             "next_attempt_at=now()+interval '30 seconds',last_error_code=$2,"+
-            "payload_ref=COALESCE(payload_ref,'{}'::jsonb)||$3::jsonb,updated_at=now() "+
+            "payload_ref=COALESCE(payload_ref,'{}'::jsonb)||$3::text::jsonb,updated_at=now() "+
             "WHERE id=$1 AND state='processing'",[job.id,code,detail]);
           await tx.unsafe("UPDATE interview.message SET state='queued' "+
             "WHERE id=$1 AND state='reconcile_required'",[job.message_id]);
@@ -233,7 +233,7 @@ export async function processProductionCampaignOutbox(db:Sql=productionInterview
       }else{
         await db.begin(async tx=>{
           await tx.unsafe("UPDATE interview.integration_outbox SET state='failed',lease_until=NULL,"+
-            "last_error_code=$2,payload_ref=COALESCE(payload_ref,'{}'::jsonb)||$3::jsonb,updated_at=now() "+
+            "last_error_code=$2,payload_ref=COALESCE(payload_ref,'{}'::jsonb)||$3::text::jsonb,updated_at=now() "+
             "WHERE id=$1 AND state='processing'",[job.id,code,detail]);
           await tx.unsafe("UPDATE interview.message SET state='failed' "+
             "WHERE id=$1 AND state='reconcile_required'",[job.message_id]);

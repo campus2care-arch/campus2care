@@ -71,21 +71,24 @@ export async function readInterviewTeams(db: Sql | TransactionSql,
       confirmedAt: row.confirmed_at?.toISOString() ?? null, approvalSource: row.approval_source,
     };
     const committed = options.acceptedBooking === true || isWeekConfirmed(weekStart, week);
-    const windows = options.acceptedBooking === true
-      ? resolveStandingWindows(weekStart, row.status ? week : null,
-        row.template_windows ? { recurringWindows: row.template_windows } : null).windows
-      : confirmedWindows(weekStart, week);
+    // A malformed stored week only hides that person; it must not fail everyone's listing.
     let covers = false;
-    if (windows) {
-      try {
+    try {
+      const windows = options.acceptedBooking === true
+        ? resolveStandingWindows(weekStart, row.status ? week : null,
+          row.template_windows ? { recurringWindows: row.template_windows } : null).windows
+        : confirmedWindows(weekStart, week);
+      if (windows) {
         covers = buildInterviewSlots({
           eaId: row.workspace_email, weekStart, status: "confirmed",
           confirmedAt: row.confirmed_at?.toISOString() ?? "2026-01-01T00:00:00.000Z",
           recurringWindows: windows, overrides: [],
         }).some(slot => slot.date === local.date && slot.startMinute === local.minute);
-      } catch { covers = false; }
-    }
-    const available = rostered && committed && (isFounderEmail(row.approved_by) || covers);
+      }
+    } catch { covers = false; }
+    // An accepted booking keeps its lead even if the hours changed afterwards (the lead acknowledged it).
+    const keptLead = options.acceptedBooking === true && row.participant_id === row.lead_id;
+    const available = rostered && committed && (keptLead || isFounderEmail(row.approved_by) || covers);
     const team = teams.get(key) ?? { id: row.id, revision: row.revision, approvedBy: row.approved_by, campus: row.campus, leadId: row.lead_id, startsAt, participants: [] };
     team.participants.push({ id: row.participant_id, email: row.workspace_email, name: row.display_name, role: row.role, available, assignedLeadId: row.lead_interviewer_id });
     teams.set(key, team);

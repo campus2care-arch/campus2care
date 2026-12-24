@@ -29,6 +29,14 @@ export const bookableSlotCapacitySql =
   "AND s.starts_at>now()+interval '30 minutes' AND s.starts_at<now()+interval '40 days' " +
   "AND (s.starts_at AT TIME ZONE 'America/New_York')::date>(now() AT TIME ZONE 'America/New_York')::date " +
   "AND " + slotWeekConfirmedSql + " " +
+  "AND (SELECT count(*) FROM (" +
+  "SELECT c.id FROM interview.reservation c WHERE c.interviewer_id=s.lead_id " +
+  "AND c.status IN ('held','calendar_pending','confirmed','reschedule_pending','cancel_pending','reconcile_required','completed','no_show') " +
+  "AND date_trunc('week',c.starts_at AT TIME ZONE 'America/New_York')=date_trunc('week',s.starts_at AT TIME ZONE 'America/New_York') " +
+  "UNION SELECT x.id FROM interview.reschedule_request x WHERE x.interviewer_id=s.lead_id " +
+  "AND x.state IN ('pending','cancel_pending','reconcile_required') " +
+  "AND date_trunc('week',x.starts_at AT TIME ZONE 'America/New_York')=date_trunc('week',s.starts_at AT TIME ZONE 'America/New_York')" +
+  ") used)<i.weekly_capacity_limit " +
   "AND NOT EXISTS (" +
   "SELECT 1 FROM interview.schedule_participant sp " +
   "JOIN interview.slot_claim sc ON sc.interviewer_id=sp.participant_id " +

@@ -146,4 +146,121 @@ test("weekly confirmation on a real Postgres", { skip: databaseUrl ? false : "IN
     const { booking: kept } = await applicant.readLiveInterviewStatus(first);
     assert.deepEqual([kept.status, kept.startsAt], ["confirmed", all[0]]);
   });
+
+  // The later subtests share one extra set of fakes. Nothing here reaches a provider.
+  Object.assign(process.env, { VERCEL_ENV: "production", INTERVIEW_DATA_ENV: "production",
+    INTERVIEW_BASE_URL: "https://www.campus2care.org", INTERVIEW_AUTH_SECRET: "invented-test-secret-0123456789-abcdefgh",
+    INTERVIEW_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
+    INTERVIEW_PRODUCTION_APPLICANT_CAMPAIGNS_ENABLED: "true", INTERVIEW_REAL_APPLICANT_SENDS_APPROVED: "true",
+    INTERVIEW_PRODUCTION_APPLICANT_REVIEW_ENABLED: "true", INTERVIEW_NOTION_LIVE_TOKEN: "invented-not-a-real-token" });
+  const providers = loadInterviewModule("interview-production-providers", mocks);
+  const live = (name) => loadInterviewModule(name, { ...mocks, "./interview-production-providers": providers });
+  const worker = live("interview-production-worker");
+  const fakes = { db: sql, verifyApplicant: async () => ({}), syncNotion: async () => ({}),
+    createEvent: async () => ({ id: "invented-event", status: "confirmed", meetUrl: "https://meet.google.com/abc-defg-hij" }) };
+  const failure = async (key) => (await sql`SELECT state, last_error_code, jsonb_typeof(payload_ref) AS type,
+    payload_ref->>'errorClass' AS error_class FROM interview.integration_outbox WHERE operation_key = ${key}`)[0];
+  let pending;
+
+  await t.test("a pending booking is still finished after the lead changes hours or withdraws", async () => {
+    pending = await booking.createProductionCanaryHold({ invitationToken: second, interviewerId: lead.id, startsAt: all[1] });
+    const [job] = await sql`SELECT * FROM interview.integration_outbox WHERE object_id = ${pending.id} AND action = 'create_event'`;
+    // No Meet link yet, so the job asks to retry and nothing is written past the team check.
+    const run = () => worker.handleProductionCanaryJob(job, { ...fakes,
+      createEvent: async () => ({ id: "invented-event", status: "confirmed" }) });
+    const finishes = async () => assert.equal((await run()).code, "production_calendar_meet_pending");
+    await sql`UPDATE interview.interviewer_week SET effective_windows = ${sql.json(
+      [{ weekday: 3, windows: [{ startMinute: 600, endMinute: 660 }] }])} WHERE interviewer_id = ${lead.id}`;
+    await finishes();
+    await sql`UPDATE interview.interviewer_week SET status = 'unavailable' WHERE interviewer_id = ${lead.id}`;
+    await finishes();
+    assert.deepEqual(await times(await invite("9")), []);
+    await sql`UPDATE interview.interviewer SET staff_access = false WHERE id = ${lead.id}`;
+    assert.equal((await run()).code, "production_calendar_team_changed");
+    await sql`UPDATE interview.interviewer SET staff_access = true WHERE id = ${lead.id}`;
+  });
+
+  await t.test("a failed confirmation send is recorded by the worker", async () => {
+    await sql`UPDATE interview.integration_outbox SET state = 'done' WHERE object_id <> ${pending.id}`;
+    const deps = { ...fakes, sendGmail: async () => {
+      throw new providers.ProductionProviderError("invented_gmail_failure", "reconcile_required", 500);
+    } };
+    for (let run = 0; run < 5; run++) await worker.processProductionCanaryOutbox(5, deps);
+    assert.deepEqual({ ...await failure("interview-mail:confirmation:" + pending.id) },
+      { state: "reconcile_required", last_error_code: "invented_gmail_failure", type: "object", error_class: "provider_http" });
+  });
+
+  await t.test("a failed invitation send is recorded as held, requeued or failed", async () => {
+    const mail = live("interview-production-campaign-mail");
+    const seal = live("interview-production-campaign-crypto").sealProductionCampaignToken;
+    const cases = [
+      ["c", new Error("socket hang up"), "reconcile_required"],
+      ["d", new providers.ProductionProviderError("production_gmail_rejected", "retry", 429), "queued"],
+      ["e", new providers.ProductionProviderError("production_gmail_rejected", "failed", 400), "failed"],
+    ];
+    for (const [index, [letter, error, state]] of cases.entries()) {
+      const token = await invite(letter), run = "applicant_monday:2026-11-0" + (index + 1);
+      const [inv] = await sql`SELECT id, recipient_hmac, notion_page_id FROM interview.invitation
+        WHERE token_hash = ${createHash("sha256").update(token).digest("hex")}`;
+      const key = "campaign-invite:" + run + ":" + inv.id, id = "00000000-0000-4000-8000-00000000000" + index;
+      const [manifest] = await sql`INSERT INTO interview.applicant_campaign_manifest
+        (run_key, digest, audience_digest, approved_by, expires_at, expected_count, state)
+        VALUES (${run}, ${letter.repeat(64)}, ${letter.repeat(64)}, 'president@campus2care.org',
+          now() + interval '1 hour', 1, 'running') RETURNING id`;
+      await sql`INSERT INTO interview.applicant_campaign_recipient
+        (manifest_id, campus, page_id, recipient_hmac, manual_reference, state, invitation_id)
+        VALUES (${manifest.id}, 'BU', ${inv.notion_page_id}, ${inv.recipient_hmac}, 'invented reference', 'queued', ${inv.id})`;
+      await sql`INSERT INTO interview.outreach_attempt (id, campus, notion_page_id, recipient_hmac, campaign_type, run_key)
+        VALUES (${id}, 'BU', ${inv.notion_page_id}, ${inv.recipient_hmac}, 'initial_invite', ${run})`;
+      await sql`INSERT INTO interview.message (id, operation_key, recipient_ref, kind, campus, object_id, payload)
+        VALUES (${id}, ${key}, ${"invented-" + letter + "@example.invalid"}, 'invitation', 'BU', ${inv.id},
+          ${sql.json({ token: seal(token, key) })})`;
+      await sql`INSERT INTO interview.integration_outbox (operation_key, provider, action, object_id)
+        VALUES (${key}, 'gmail', 'send_message', ${id})`;
+      await mail.processProductionCampaignOutbox(sql, 1, { verify: async () => ({}),
+        deliver: async () => { throw error; } });
+      const row = await failure(key);
+      assert.deepEqual([row.state, row.type, typeof row.error_class], [state, "object", "string"], letter);
+    }
+  });
+
+  await t.test("capacity and dashboard counts match what an applicant can book", async () => {
+    await sql`UPDATE interview.reservation SET status = 'canceled' WHERE id = ${pending.id}`;
+    await confirm(new Date(opens.getTime() + hour));
+    const free = await invite("7"), open = (await times(free)).length;
+    assert.ok(open > 0);
+    const review = load("interview-production-applicant-review");
+    const dashboard = async () => (await loadInterviewModule("interview-founder-dashboard", { ...mocks,
+      "./interview-production-applicant-review": { ...review, scanProductionApplicantPipelines: async () => [] },
+    }).loadFounderDashboard(sql)).openSlots.BU;
+    assert.equal(await dashboard(), open);
+    await sql`UPDATE interview.interviewer SET weekly_capacity_limit = 1 WHERE id = ${lead.id}`;
+    assert.deepEqual(await times(free), []);
+    assert.equal(await capacity(), 0);
+    await sql`UPDATE interview.interviewer SET weekly_capacity_limit = 5 WHERE id = ${lead.id}`;
+    assert.equal(await capacity(), open);
+    await answeredAt(new Date(opens.getTime() - 1));
+    assert.equal(await dashboard(), 0);
+    await answeredAt(opens);
+  });
+
+  await t.test("one malformed stored week hides only that lead", async () => {
+    const OTHER = "invented.other@campus2care.org";
+    process.env.INTERVIEW_EA_EMAILS = LEAD + "," + OTHER;
+    const [other] = await sql`INSERT INTO interview.interviewer
+      (workspace_email, display_name, active, weekly_capacity_limit, staff_access, team_role)
+      VALUES (${OTHER}, 'Invented Other', true, 5, true, 'lead') RETURNING id`;
+    await weeks.saveAuthoritativeInterviewWeek(OTHER, week, { eaId: OTHER, weekStart: week, status: "confirmed",
+      confirmedAt: new Date().toISOString(), overrides: [],
+      recurringWindows: [{ weekday: 2, windows: [{ startMinute: 600, endMinute: 660 }] }],
+    }, (await weeks.getAuthoritativeInterviewWeek(OTHER, week)).revision);
+    await answeredAt(opens);
+    await sql`UPDATE interview.interviewer_week SET confirmed_at = now() WHERE interviewer_id = ${other.id}`;
+    const free = await invite("8");
+    await sql`UPDATE interview.interviewer_week SET effective_windows = ${sql.json([{ weekday: 1, windows: "x" }])}
+      WHERE interviewer_id = ${lead.id}`;
+    const slots = await applicant.readLiveInterviewSlots(free);
+    assert.ok(slots.length > 0);
+    assert.deepEqual([...new Set(slots.map((slot) => slot.interviewerId))], [other.id]);
+  });
 });

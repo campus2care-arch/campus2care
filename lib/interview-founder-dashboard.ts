@@ -5,6 +5,7 @@ import {
   type ProductionPipelineApplicant, type AudienceReviewFacts,
 } from "./interview-production-applicant-review";
 import { loadProductionAudienceFacts, productionAudienceReviewDatabase } from "./interview-production-audience-facts";
+import { slotWeekConfirmedSql } from "./interview-weekly-confirmation";
 
 export type Campus = "BU" | "BC";
 export type ApplicantRow = {
@@ -137,6 +138,7 @@ export async function loadFounderDashboard(db: Sql = productionAudienceReviewDat
       "SELECT COALESCE(served.campus,'ALL') AS campus,count(DISTINCT s.id)::int AS open FROM interview.schedule_slot s " +
       "JOIN interview.interviewer i ON i.id=s.lead_id CROSS JOIN LATERAL unnest(i.allowed_campuses) AS served(campus) " +
       "WHERE s.approved_by IS NOT NULL AND i.active AND i.weekly_capacity_limit>0 AND s.starts_at>now()+interval '30 minutes' " +
+      "AND " + slotWeekConfirmedSql + " " +
       "AND NOT EXISTS (SELECT 1 FROM interview.reservation r WHERE r.interviewer_id=s.lead_id AND r.starts_at=s.starts_at " +
       "AND r.status NOT IN ('canceled','expired','failed')) GROUP BY GROUPING SETS ((served.campus),())"),
   ]);
