@@ -509,7 +509,7 @@ export async function processProductionCanaryOutbox(
         payload_ref=CASE WHEN ${detail}::text IS NULL AND ${state}='done'
           THEN COALESCE(payload_ref,'{}'::jsonb)-'errorClass'-'httpStatus'
           WHEN ${detail}::text IS NULL THEN payload_ref
-          ELSE COALESCE(payload_ref,'{}'::jsonb) || ${detail}::jsonb END,
+          ELSE COALESCE(payload_ref,'{}'::jsonb) || ${detail}::text::jsonb END,
         updated_at=now()
       WHERE id=${job.id} AND state='processing' AND attempts=${job.attempts}
       RETURNING id`;

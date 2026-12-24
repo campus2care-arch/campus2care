@@ -84,6 +84,8 @@ export default function InterviewBookingClient({mode="synthetic"}:{mode?:"synthe
       if (!response.ok || !data.ok) throw new Error(data.error ?? "slots_unavailable");
       setSlots(data.slots ?? []);setEmptyReason(data.emptyReason ?? "");setError("");
     } catch (err) {
+      // Times that could not be rechecked are not offered under the error.
+      setSlots([]);setChoosingReplacement(false);
       setError(err instanceof Error ? err.message : "slots_unavailable");
     } finally {
       setLoading(false);
@@ -162,6 +164,7 @@ export default function InterviewBookingClient({mode="synthetic"}:{mode?:"synthe
     } catch (err) {
       const message=err instanceof Error ? err.message : "booking_unavailable";
       await refresh(token);
+      if(choosingReplacement)await chooseReplacement();
       setError(message);
     } finally {
       setBusy("");
@@ -263,6 +266,10 @@ export default function InterviewBookingClient({mode="synthetic"}:{mode?:"synthe
               ? "Interviews must be booked at least one calendar day in advance. Please choose a time starting tomorrow (Eastern Time)."
               : error === "slot_taken" || error === "already_booked" || error === "slot_conflicts_with_calendar"
               ? "That time is no longer available, or an interview is already booked."
+              : error === "founder_team_unavailable" || error === "invalid_booking_time"
+              ? "That time is no longer open. Please choose another time."
+              : error === "invitation_unavailable"
+              ? "This invitation is invalid or expired."
               : "We could not complete that request. Please contact the Campus2Care team for assistance."}
           </div>}
 
@@ -290,7 +297,7 @@ export default function InterviewBookingClient({mode="synthetic"}:{mode?:"synthe
               {busy === "cancel" ? "Canceling…" : "Cancel this appointment"}
             </button> : null}
           </div> : null}
-          {(!booking||choosingReplacement) && !loading && !error && token && <div className="mt-8">
+          {(!booking||choosingReplacement) && !loading && (!error || unique.size>0) && token && <div className="mt-8">
             {unique.size ? <>
               <h3 className="mb-4 text-lg font-bold">{choosingReplacement?"Choose a replacement time":"Available times"}</h3>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
