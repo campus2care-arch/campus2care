@@ -39,7 +39,7 @@ export const sponsors: Sponsor[] = [
   },
   {
     name: "Clifton Medical Center",
-    neighborhood: null,
+    neighborhood: "New Jersey",
     logo: "/images/sponsors/clifton-medical-center.png",
     website: null,
     dateAdded: "2026-12-27",
