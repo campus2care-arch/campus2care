@@ -3,7 +3,10 @@ import Link from "next/link";
 
 import logo from "../public/images/C2C-logo.png";
 import andrew from "../public/images/Andrew.jpg";
+import bubba from "../public/images/Bubba.jpg";
 import drCharland from "../public/images/DrCharland.png";
+import josh from "../public/images/Josh.jpg";
+import meghan from "../public/images/Meghan.jpg";
 import workshopConversation from "../public/images/events/workshop-sept13-1.webp";
 import workshopCollaboration from "../public/images/events/workshop-sept13-2.webp";
 import workshopCommunity from "../public/images/events/origin-workshop.webp";
@@ -118,7 +121,8 @@ const hospitalSites = [
 const leadership: Array<{
   name: string;
   title: string;
-  image: StaticImageData;
+  /** Without a photo, the person's initials are shown. */
+  image?: StaticImageData;
   imageClass?: string;
 }> = [
   {
@@ -127,10 +131,30 @@ const leadership: Array<{
     image: andrew,
   },
   {
+    name: "Meghan Kelly",
+    title: "Co-Vice President",
+    image: meghan,
+    imageClass: "object-[center_20%]",
+  },
+  {
+    name: "Joshua Mueller",
+    title: "Co-Vice President",
+    image: josh,
+  },
+  {
+    name: "Ryan Daves",
+    title: "BC Chapter President",
+  },
+  {
     name: "Dr. Danuta Charland",
     title: "Faculty Advisor & University Liaison",
     image: drCharland,
     imageClass: "object-[center_12%]",
+  },
+  {
+    name: "Prince Bubba 🦮",
+    title: "Therapy dog in training",
+    image: bubba,
   },
 ];
 
@@ -519,17 +543,23 @@ export default function Home() {
               <p className="eyebrow">Leadership</p>
               <h2 className="section-title mt-5">Built by students. Strengthened by guidance.</h2>
             </div>
-            <div className="reveal-stagger mt-14 grid max-w-3xl grid-cols-2 gap-x-5 gap-y-10 lg:gap-8">
+            <div className="reveal-stagger mt-14 grid max-w-5xl grid-cols-2 gap-x-5 gap-y-10 md:grid-cols-3 lg:gap-x-8">
               {leadership.map((person) => (
                 <article key={person.name} data-reveal="up">
                   <div className="relative aspect-[4/5] overflow-hidden rounded-[1.5rem] bg-[#d8d8d2]">
-                    <Image
-                      src={person.image}
-                      alt={person.name}
-                      fill
-                      sizes="(max-width: 768px) 50vw, 380px"
-                      className={`object-cover ${person.imageClass ?? "object-center"}`}
-                    />
+                    {person.image ? (
+                      <Image
+                        src={person.image}
+                        alt={person.name}
+                        fill
+                        sizes="(max-width: 768px) 50vw, 330px"
+                        className={`object-cover ${person.imageClass ?? "object-center"}`}
+                      />
+                    ) : (
+                      <span aria-hidden="true" className="grid h-full place-items-center text-5xl font-black tracking-[-0.04em] text-[#62625d]">
+                        {person.name.split(" ").map((part) => part[0]).join("")}
+                      </span>
+                    )}
                   </div>
                   <h3 className="mt-5 text-xl font-black tracking-[-0.03em] sm:text-2xl">{person.name}</h3>
                   <p className="mt-1 text-sm leading-6 text-[#62625d] sm:text-base">{person.title}</p>
