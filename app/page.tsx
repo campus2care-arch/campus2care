@@ -2,11 +2,12 @@ import Image, { type StaticImageData } from "next/image";
 import Link from "next/link";
 
 import logo from "../public/images/C2C-logo.png";
-import andrew from "../public/images/Andrew.jpg";
+import andrew from "../public/images/team/Andrew.jpg";
 import bubba from "../public/images/Bubba.jpg";
 import drCharland from "../public/images/DrCharland.png";
-import josh from "../public/images/Josh.jpg";
+import josh from "../public/images/team/Josh.jpg";
 import meghan from "../public/images/Meghan.jpg";
+import ryan from "../public/images/team/Ryan.jpg";
 import workshopConversation from "../public/images/events/workshop-sept13-1.webp";
 import workshopCollaboration from "../public/images/events/workshop-sept13-2.webp";
 import workshopCommunity from "../public/images/events/origin-workshop.webp";
@@ -144,6 +145,7 @@ const leadership: Array<{
   {
     name: "Ryan Daves",
     title: "BC Chapter President",
+    image: ryan,
   },
   {
     name: "Dr. Danuta Charland",
