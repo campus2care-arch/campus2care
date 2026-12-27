@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 
+import { fundraiserIsOn } from "@/lib/fundraiser";
 import { approvedSponsors, type Sponsor } from "@/lib/sponsors";
 
 import DuringFundraiser from "./during-fundraiser";
@@ -145,9 +146,11 @@ export function SponsorsPageBody() {
           <section className={`${styles.glass} ${styles.panel}`} aria-labelledby="sponsors-get">
             <h2 id="sponsors-get">How we thank you</h2>
             <ul>
-              <DuringFundraiser>
-                <li>A thank-you on our live stream, through December 29</li>
-              </DuringFundraiser>
+              {fundraiserIsOn() && (
+                <DuringFundraiser>
+                  <li>A thank-you on our live stream, through December 29</li>
+                </DuringFundraiser>
+              )}
               <li>Your name, logo and neighborhood on this page</li>
               <li>A link to your website</li>
             </ul>

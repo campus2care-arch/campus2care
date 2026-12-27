@@ -3,7 +3,11 @@ import Image from "next/image";
 import Link from "next/link";
 
 import logo from "../../public/images/C2C-logo.png";
+import LiveStrip from "../live-strip";
 import { SponsorsPageBody } from "../local-sponsors";
+
+// Rebuild hourly so the live strip leaves after the fundraiser.
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: "Local Sponsors | Campus2Care",
@@ -15,6 +19,7 @@ export const metadata: Metadata = {
 export default function SponsorsPage() {
   return (
     <div className="flex min-h-screen flex-col bg-[#151515]">
+      <LiveStrip />
       <header className="border-b border-black/10 bg-[#f7f7f4] text-[#181818]">
         <div className="mx-auto flex h-20 max-w-[1440px] items-center justify-between gap-4 px-5 sm:px-8 lg:px-12">
           <Link href="/" className="flex items-center gap-3" aria-label="Campus2Care home">

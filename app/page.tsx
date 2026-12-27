@@ -10,7 +10,13 @@ import workshopCommunity from "../public/images/events/origin-workshop.webp";
 import HeroCarousel from "./hero-carousel";
 import ScrollEffects from "./scroll-effects";
 import DonationJourney from "./donation-journey";
+import LiveStrip from "./live-strip";
 import { LocalSponsors } from "./local-sponsors";
+import MobileMenu from "./mobile-menu";
+import WorkshopVideos from "./workshop-videos";
+
+// Rebuild hourly so the live strip leaves after the fundraiser.
+export const revalidate = 3600;
 
 const applicationLink = "/application";
 const donateLink = "https://buy.stripe.com/fZudRa2hL4qLcf9egt57W00";
@@ -220,12 +226,15 @@ export default function Home() {
         Skip to main content
       </a>
 
+      <LiveStrip />
+
       <header className="sticky top-0 z-50 border-b border-black/8 bg-[#f7f7f4]/88 shadow-[0_8px_30px_rgba(20,20,18,0.035)] backdrop-blur-xl">
         <div className="mx-auto flex h-20 max-w-[1440px] items-center justify-between px-5 sm:px-8 lg:px-12">
           <a href="#home" className="flex items-center gap-3" aria-label="Campus2Care home">
             <Image
               src={logo}
               alt=""
+              sizes="40px"
               className="h-10 w-10 rounded-full object-cover"
               priority
             />
@@ -261,10 +270,7 @@ export default function Home() {
             </a>
           </div>
 
-          <details className="mobile-menu xl:hidden">
-            <summary aria-label="Open navigation menu">
-              <span></span><span></span><span></span>
-            </summary>
+          <MobileMenu>
             <nav aria-label="Mobile navigation">
               <a href="#how-it-works">How it works</a>
               <a href="#hospital-sites">Hospital sites</a>
@@ -276,7 +282,7 @@ export default function Home() {
               <a href={portalLink} target="_blank" rel="noopener noreferrer">Volunteer Portal</a>
               <a className="mobile-apply" href={applicationLink}>Apply now</a>
             </nav>
-          </details>
+          </MobileMenu>
         </div>
       </header>
 
@@ -454,7 +460,7 @@ export default function Home() {
         <section id="about" className="section-anchor bg-[#b3131b] py-24 text-white sm:py-32">
           <div className="mx-auto grid max-w-[1440px] gap-14 px-5 sm:px-8 lg:grid-cols-[0.78fr_1.22fr] lg:gap-24 lg:px-12">
             <div data-reveal="left">
-              <p className="eyebrow eyebrow-light">Our mission</p>
+              <p className="eyebrow !text-white">Our mission</p>
               <p className="mt-6 text-3xl font-black leading-tight tracking-[-0.045em] sm:text-5xl">
                 Patients deserve someone who has time to listen.
               </p>
@@ -466,11 +472,11 @@ export default function Home() {
               <div className="mt-10 grid gap-8 border-t border-white/30 pt-8 sm:grid-cols-2">
                 <div>
                   <h3 className="font-extrabold uppercase tracking-[0.12em]">Our role</h3>
-                  <p className="mt-3 leading-7 text-white/75">Recruit, interview, prepare, mentor, and help accepted students navigate available hospital pathways.</p>
+                  <p className="mt-3 leading-7 text-white/90">Recruit, interview, prepare, mentor, and help accepted students navigate available hospital pathways.</p>
                 </div>
                 <div>
                   <h3 className="font-extrabold uppercase tracking-[0.12em]">Role boundaries</h3>
-                  <p className="mt-3 leading-7 text-white/75">Campus2Care volunteers are nonclinical. They follow hospital policy, respect privacy, and escalate concerns through approved channels.</p>
+                  <p className="mt-3 leading-7 text-white/90">Campus2Care volunteers are nonclinical. They follow hospital policy, respect privacy, and escalate concerns through approved channels.</p>
                 </div>
               </div>
             </div>
@@ -500,6 +506,8 @@ export default function Home() {
             </div>
           </div>
         </section>
+
+        <WorkshopVideos />
 
         <section id="leadership" className="section-anchor bg-[#efefeb] py-24 sm:py-32">
           <div className="mx-auto max-w-[1440px] px-5 sm:px-8 lg:px-12">
@@ -607,7 +615,7 @@ export default function Home() {
           <div className="flex flex-col gap-8 md:flex-row md:items-end md:justify-between">
             <div>
               <div className="flex items-center gap-3">
-                <Image src={logo} alt="" className="h-10 w-10 rounded-full object-cover" />
+                <Image src={logo} alt="" sizes="40px" className="h-10 w-10 rounded-full object-cover" />
                 <span className="text-lg font-black">Campus2Care</span>
               </div>
               <p className="mt-4 max-w-lg text-sm leading-6 text-white/50">A student-led 501(c)(3) nonprofit helping students prepare for and navigate hospital volunteer pathways.</p>

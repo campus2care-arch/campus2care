@@ -127,7 +127,7 @@ export default function DonationJourney({
 
           <div className="relative z-10 grid min-h-[680px] lg:grid-cols-[1.08fr_0.92fr]">
             <div className="flex flex-col justify-between p-7 sm:p-12 lg:p-16">
-              <div className="flex items-center gap-3 text-xs font-black uppercase tracking-[0.18em] text-white/70">
+              <div className="flex items-center gap-3 text-xs font-black uppercase tracking-[0.18em] text-white/90">
                 <span className="h-px w-8 bg-white/45" />
                 Support Campus2Care
               </div>
@@ -136,7 +136,7 @@ export default function DonationJourney({
                 <h2 className="text-[clamp(3.3rem,7vw,7rem)] font-black leading-[0.87] tracking-[-0.07em]">
                   Help the next student show up ready.
                 </h2>
-                <p className="mt-7 max-w-2xl text-lg leading-8 text-white/76 sm:text-xl sm:leading-9">
+                <p className="mt-7 max-w-2xl text-lg leading-8 text-white/90 sm:text-xl sm:leading-9">
                   Your support strengthens the preparation, mentorship, and
                   resources that help students navigate hospital volunteer
                   pathways with purpose.
@@ -148,8 +148,10 @@ export default function DonationJourney({
                 >
                   Start your impact <ArrowIcon />
                 </button>
-                <p className="mt-4 text-sm text-white/58">
+                <p className="mt-4 text-sm leading-6 text-white/90">
                   Explore your impact, then continue to secure checkout.
+                  <br />
+                  Campus 2 Care is a registered 501(c)(3) nonprofit. EIN 41-5148269.
                 </p>
               </div>
 
@@ -178,6 +180,7 @@ export default function DonationJourney({
                 <Image
                   src={logo}
                   alt="Campus2Care"
+                  sizes="224px"
                   className="relative z-10 h-44 w-44 rounded-full object-cover sm:h-56 sm:w-56"
                 />
               </div>
@@ -217,6 +220,7 @@ export default function DonationJourney({
                 <Image
                   src={logo}
                   alt=""
+                  sizes="40px"
                   className="h-10 w-10 rounded-full object-cover ring-1 ring-white/25"
                 />
                 <span className="font-black tracking-[-0.02em]">Campus2Care</span>
@@ -233,7 +237,7 @@ export default function DonationJourney({
             </div>
 
             <div className="mt-8 flex items-center gap-4 sm:mt-12">
-              <span className="text-xs font-black uppercase tracking-[0.16em] text-white/60">
+              <span className="text-xs font-black uppercase tracking-[0.16em] text-white/90">
                 Step {step + 1} of 3
               </span>
               <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/14">
@@ -256,7 +260,7 @@ export default function DonationJourney({
                   >
                     What part of the mission speaks to you?
                   </h2>
-                  <p className="mt-6 max-w-2xl text-lg leading-8 text-white/70">
+                  <p className="mt-6 max-w-2xl text-lg leading-8 text-white/90">
                     Choose a focus to see how your support fits into the larger
                     Campus2Care journey. Your donation supports our overall work.
                   </p>
@@ -305,7 +309,7 @@ export default function DonationJourney({
                     >
                       You can help us {mission.message}
                     </h2>
-                    <p className="mt-7 max-w-2xl text-lg leading-8 text-white/70">
+                    <p className="mt-7 max-w-2xl text-lg leading-8 text-white/90">
                       Every gift joins a larger system of preparation and support.
                       It is not just a transaction. It helps Campus2Care keep the
                       path organized, personal, and sustainable.
@@ -353,6 +357,7 @@ export default function DonationJourney({
                     <Image
                       src={logo}
                       alt="Campus2Care"
+                      sizes="144px"
                       className="h-28 w-28 rounded-full object-cover sm:h-36 sm:w-36"
                     />
                   </div>
@@ -365,7 +370,7 @@ export default function DonationJourney({
                   >
                     You&apos;re ready to make it real.
                   </h2>
-                  <p className="mx-auto mt-7 max-w-2xl text-lg leading-8 text-white/72">
+                  <p className="mx-auto mt-7 max-w-2xl text-lg leading-8 text-white/90">
                     Continue to Stripe to choose your amount and complete your
                     tax-deductible donation securely.
                   </p>
@@ -386,7 +391,10 @@ export default function DonationJourney({
                       Continue to secure donation <ArrowIcon />
                     </a>
                   </div>
-                  <div className="mt-8 flex flex-wrap items-center justify-center gap-x-7 gap-y-3 text-sm font-semibold text-white/62">
+                  <p className="mt-6 text-sm text-white/90">
+                    Campus 2 Care is a registered 501(c)(3) nonprofit. EIN 41-5148269.
+                  </p>
+                  <div className="mt-6 flex flex-wrap items-center justify-center gap-x-7 gap-y-3 text-sm font-semibold text-white/90">
                     <span className="inline-flex items-center gap-2">
                       <CheckIcon /> Stripe-secured payment
                     </span>
