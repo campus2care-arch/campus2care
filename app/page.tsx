@@ -372,6 +372,10 @@ export default function Home() {
               <p className="mt-6 max-w-3xl text-lg leading-8 text-white/65">
                 Site availability changes. Campus2Care discusses fit with accepted students, then each hospital runs its own application and clearance process.
               </p>
+              <p className="mt-8 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                <strong className="text-6xl font-black tracking-[-0.05em] sm:text-7xl">105</strong>
+                <span className="text-lg font-bold text-white/85">students cleared by a hospital so far</span>
+              </p>
             </div>
 
             <div className="reveal-stagger mt-14 grid border-y border-white/15 lg:grid-cols-3">
