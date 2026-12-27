@@ -121,7 +121,8 @@ const hospitalSites = [
 const leadership: Array<{
   name: string;
   title: string;
-  image: StaticImageData;
+  /** Without a photo, the person's initials are shown. */
+  image?: StaticImageData;
   imageClass?: string;
 }> = [
   {
@@ -130,21 +131,25 @@ const leadership: Array<{
     image: andrew,
   },
   {
-    name: "Dr. Danuta Charland",
-    title: "Faculty Advisor & University Liaison",
-    image: drCharland,
-    imageClass: "object-[center_12%]",
-  },
-  {
     name: "Meghan Kelly",
-    title: "Former Co-Vice President",
+    title: "Co-Vice President",
     image: meghan,
     imageClass: "object-[center_20%]",
   },
   {
     name: "Joshua Mueller",
-    title: "Former Co-Vice President",
+    title: "Co-Vice President",
     image: josh,
+  },
+  {
+    name: "Ryan Daves",
+    title: "BC Chapter President",
+  },
+  {
+    name: "Dr. Danuta Charland",
+    title: "Faculty Advisor & University Liaison",
+    image: drCharland,
+    imageClass: "object-[center_12%]",
   },
   {
     name: "Prince Bubba 🦮",
@@ -538,17 +543,23 @@ export default function Home() {
               <p className="eyebrow">Leadership</p>
               <h2 className="section-title mt-5">Built by students. Strengthened by guidance.</h2>
             </div>
-            <div className="reveal-stagger mt-14 grid grid-cols-2 gap-x-5 gap-y-10 md:grid-cols-3 lg:grid-cols-5">
+            <div className="reveal-stagger mt-14 grid max-w-5xl grid-cols-2 gap-x-5 gap-y-10 md:grid-cols-3 lg:gap-x-8">
               {leadership.map((person) => (
                 <article key={person.name} data-reveal="up">
                   <div className="relative aspect-[4/5] overflow-hidden rounded-[1.5rem] bg-[#d8d8d2]">
-                    <Image
-                      src={person.image}
-                      alt={person.name}
-                      fill
-                      sizes="(max-width: 768px) 50vw, (max-width: 1024px) 33vw, 270px"
-                      className={`object-cover ${person.imageClass ?? "object-center"}`}
-                    />
+                    {person.image ? (
+                      <Image
+                        src={person.image}
+                        alt={person.name}
+                        fill
+                        sizes="(max-width: 768px) 50vw, 330px"
+                        className={`object-cover ${person.imageClass ?? "object-center"}`}
+                      />
+                    ) : (
+                      <span aria-hidden="true" className="grid h-full place-items-center text-5xl font-black tracking-[-0.04em] text-[#62625d]">
+                        {person.name.split(" ").map((part) => part[0]).join("")}
+                      </span>
+                    )}
                   </div>
                   <h3 className="mt-5 text-xl font-black tracking-[-0.03em] sm:text-2xl">{person.name}</h3>
                   <p className="mt-1 text-sm leading-6 text-[#62625d] sm:text-base">{person.title}</p>
