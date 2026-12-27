@@ -3,7 +3,10 @@ import Link from "next/link";
 
 import logo from "../public/images/C2C-logo.png";
 import andrew from "../public/images/Andrew.jpg";
+import bubba from "../public/images/Bubba.jpg";
 import drCharland from "../public/images/DrCharland.png";
+import josh from "../public/images/Josh.jpg";
+import meghan from "../public/images/Meghan.jpg";
 import workshopConversation from "../public/images/events/workshop-sept13-1.webp";
 import workshopCollaboration from "../public/images/events/workshop-sept13-2.webp";
 import workshopCommunity from "../public/images/events/origin-workshop.webp";
@@ -131,6 +134,22 @@ const leadership: Array<{
     title: "Faculty Advisor & University Liaison",
     image: drCharland,
     imageClass: "object-[center_12%]",
+  },
+  {
+    name: "Meghan Kelly",
+    title: "Former Co-Vice President",
+    image: meghan,
+    imageClass: "object-[center_20%]",
+  },
+  {
+    name: "Joshua Mueller",
+    title: "Former Co-Vice President",
+    image: josh,
+  },
+  {
+    name: "Prince Bubba 🦮",
+    title: "Therapy dog in training",
+    image: bubba,
   },
 ];
 
@@ -519,7 +538,7 @@ export default function Home() {
               <p className="eyebrow">Leadership</p>
               <h2 className="section-title mt-5">Built by students. Strengthened by guidance.</h2>
             </div>
-            <div className="reveal-stagger mt-14 grid max-w-3xl grid-cols-2 gap-x-5 gap-y-10 lg:gap-8">
+            <div className="reveal-stagger mt-14 grid grid-cols-2 gap-x-5 gap-y-10 md:grid-cols-3 lg:grid-cols-5">
               {leadership.map((person) => (
                 <article key={person.name} data-reveal="up">
                   <div className="relative aspect-[4/5] overflow-hidden rounded-[1.5rem] bg-[#d8d8d2]">
@@ -527,7 +546,7 @@ export default function Home() {
                       src={person.image}
                       alt={person.name}
                       fill
-                      sizes="(max-width: 768px) 50vw, 380px"
+                      sizes="(max-width: 768px) 50vw, (max-width: 1024px) 33vw, 270px"
                       className={`object-cover ${person.imageClass ?? "object-center"}`}
                     />
                   </div>
