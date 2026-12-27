@@ -20,7 +20,7 @@ function SponsorCard({ sponsor }: { sponsor: Sponsor }) {
     <>
       <span className={styles.logo}>
         {sponsor.logo ? (
-          <Image src={sponsor.logo} alt="" fill sizes="220px" className={styles.logoImage} />
+          <Image src={sponsor.logo} alt="" fill sizes="280px" loading="eager" decoding="sync" className={styles.logoImage} />
         ) : (
           <span aria-hidden="true">{sponsor.name}</span>
         )}
