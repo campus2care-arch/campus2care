@@ -13,5 +13,5 @@ test("robots allows public pages and blocks API and interview routes", () => {
 
 test("sitemap lists only the public indexable pages", () => {
   const urls = [...sitemap.matchAll(/url: "([^"]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(urls, ["https://www.campus2care.org/", "https://www.campus2care.org/application"]);
+  assert.deepEqual(urls, ["https://www.campus2care.org/", "https://www.campus2care.org/application", "https://www.campus2care.org/sponsors"]);
 });

@@ -1,4 +1,5 @@
 import Image, { type StaticImageData } from "next/image";
+import Link from "next/link";
 
 import logo from "../public/images/C2C-logo.png";
 import andrew from "../public/images/Andrew.jpg";
@@ -9,6 +10,7 @@ import workshopCommunity from "../public/images/events/origin-workshop.webp";
 import HeroCarousel from "./hero-carousel";
 import ScrollEffects from "./scroll-effects";
 import DonationJourney from "./donation-journey";
+import { LocalSponsors } from "./local-sponsors";
 
 const applicationLink = "/application";
 const donateLink = "https://buy.stripe.com/fZudRa2hL4qLcf9egt57W00";
@@ -232,16 +234,17 @@ export default function Home() {
             </span>
           </a>
 
-          <nav className="hidden items-center gap-7 text-sm font-semibold lg:flex" aria-label="Primary navigation">
+          <nav className="hidden items-center gap-7 whitespace-nowrap text-sm font-semibold xl:flex" aria-label="Primary navigation">
             <a className="nav-link" href="#how-it-works">How it works</a>
             <a className="nav-link" href="#hospital-sites">Hospital sites</a>
             <a className="nav-link" href="#experience">Student experience</a>
             <a className="nav-link" href="#about">About</a>
             <a className="nav-link" href="#leadership">Leadership</a>
+            <a className="nav-link" href="#sponsors">Sponsors</a>
             <a className="nav-link" href="#donate">Donate</a>
           </nav>
 
-          <div className="hidden items-center gap-2 sm:flex">
+          <div className="ml-auto mr-3 hidden items-center gap-2 sm:flex xl:mx-0">
             <a
               href={portalLink}
               target="_blank"
@@ -258,7 +261,7 @@ export default function Home() {
             </a>
           </div>
 
-          <details className="mobile-menu sm:hidden">
+          <details className="mobile-menu xl:hidden">
             <summary aria-label="Open navigation menu">
               <span></span><span></span><span></span>
             </summary>
@@ -268,6 +271,7 @@ export default function Home() {
               <a href="#experience">Student experience</a>
               <a href="#about">About</a>
               <a href="#leadership">Leadership</a>
+              <a href="#sponsors">Local sponsors</a>
               <a href="#donate">Donate</a>
               <a href={portalLink} target="_blank" rel="noopener noreferrer">Volunteer Portal</a>
               <a className="mobile-apply" href={applicationLink}>Apply now</a>
@@ -537,6 +541,8 @@ export default function Home() {
           </div>
         </section>
 
+        <LocalSponsors />
+
         <DonationJourney donateLink={donateLink} logo={logo} />
 
         <section id="faq" className="section-anchor border-t border-black/10 bg-[#f7f7f4] py-24 sm:py-32">
@@ -610,6 +616,7 @@ export default function Home() {
               <a className="hover:text-[#ff737c]" href={portalLink} target="_blank" rel="noopener noreferrer">Volunteer Portal</a>
               <a className="hover:text-[#ff737c]" href={applicationLink}>Apply</a>
               <a className="hover:text-[#ff737c]" href={donateLink} target="_blank" rel="noopener noreferrer">Donate</a>
+              <Link className="hover:text-[#ff737c]" href="/sponsors">Local sponsors</Link>
               <a className="hover:text-[#ff737c]" href="#faq">FAQ</a>
             </div>
           </div>
