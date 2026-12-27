@@ -2,6 +2,7 @@ import postgres,{type Sql} from "postgres";
 import {requireProductionAudienceReview, type AudienceReviewFacts} from "./interview-production-applicant-review";
 import {outreachHistoryLookbackHours} from "./interview-dispatch-policy";
 import {founderApprovedBySql} from "./interview-founder";
+import {slotWeekConfirmedSql} from "./interview-weekly-confirmation";
 
 /**
  * Read-only production snapshot. All SQL is static and selects HMACs rather
@@ -11,7 +12,7 @@ import {founderApprovedBySql} from "./interview-founder";
 
 /**
  * Open slots an applicant can book. Matches listing: an active lead with
- * capacity, a founder-approved or lead-published slot, and no shadower
+ * capacity who confirmed that week, a founder-approved or lead-published slot, and no shadower
  * required. Send approval is a separate founder manifest and is not decided here.
  * A slot's stored campus is only its generation label: it is open to every
  * campus in the lead's allowed_campuses (as the live listing is), so a shared
@@ -27,6 +28,7 @@ export const bookableSlotCapacitySql =
   "OR lower(s.approved_by)=lower(i.workspace_email)) " +
   "AND s.starts_at>now()+interval '30 minutes' AND s.starts_at<now()+interval '40 days' " +
   "AND (s.starts_at AT TIME ZONE 'America/New_York')::date>(now() AT TIME ZONE 'America/New_York')::date " +
+  "AND " + slotWeekConfirmedSql + " " +
   "AND NOT EXISTS (" +
   "SELECT 1 FROM interview.schedule_participant sp " +
   "JOIN interview.slot_claim sc ON sc.interviewer_id=sp.participant_id " +

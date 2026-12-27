@@ -109,7 +109,7 @@ async function runCalendar(job: Job, db: Sql, create: typeof createOrReadProduct
   // Confirmed without a Meet link is not a finished interview. Read the
   // deterministic event again and store the link before any applicant mail.
   if(res.status==="confirmed" && res.calendar_event_id && !res.meet_url){
-    const repairTeam=bookableInterviewParticipants(teamForSlot(await readInterviewTeams(db),res.interviewer_id,res.starts_at.toISOString(),res.campus));
+    const repairTeam=bookableInterviewParticipants(teamForSlot(await readInterviewTeams(db,{acceptedBooking:true}),res.interviewer_id,res.starts_at.toISOString(),res.campus));
     if(!repairTeam)
       return {state:"reconcile_required",code:"production_calendar_team_changed"};
     const repaired=await create({
@@ -127,7 +127,7 @@ async function runCalendar(job: Job, db: Sql, create: typeof createOrReadProduct
     return {state:"done",externalId:repaired.id};
   }
   if(res.status!=="calendar_pending")return {state:"reconcile_required",code:"production_calendar_state_conflict"};
-  const participants=bookableInterviewParticipants(teamForSlot(await readInterviewTeams(db),res.interviewer_id,res.starts_at.toISOString(),res.campus));
+  const participants=bookableInterviewParticipants(teamForSlot(await readInterviewTeams(db,{acceptedBooking:true}),res.interviewer_id,res.starts_at.toISOString(),res.campus));
   if(!participants)
     return {state:"reconcile_required",code:"production_calendar_team_changed"};
   // A student may withdraw after creating the hold but before Calendar writes.

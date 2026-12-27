@@ -54,7 +54,7 @@ export async function handleProductionRescheduleJob(job:Job, db:Sql, deps:Worker
   if(hold.state==="pending") {
     if((hold.calendar_operation_key??"interview-calendar:create:"+hold.reservation_id)!==hold.original_calendar_key || !hold.current_meet)
       return {state:"reconcile_required",code:"production_original_changed"};
-    const team=teamForSlot(await readInterviewTeams(db),hold.interviewer_id,hold.starts_at.toISOString(),hold.campus);
+    const team=teamForSlot(await readInterviewTeams(db,{acceptedBooking:true}),hold.interviewer_id,hold.starts_at.toISOString(),hold.campus);
     const participants=bookableInterviewParticipants(team);
     if(!team || !participants)
       return {state:"reconcile_required",code:"production_replacement_team_changed"};
@@ -87,7 +87,7 @@ export async function handleProductionRescheduleJob(job:Job, db:Sql, deps:Worker
         throw new ProductionProviderError("production_replacement_commit_conflict","reconcile_required");
       }
       await lockInterviewTeamWeeks(tx,hold.interviewer_id,hold.starts_at.toISOString());
-      const checked=teamForSlot(await readInterviewTeams(tx),hold.interviewer_id,hold.starts_at.toISOString(),hold.campus);
+      const checked=teamForSlot(await readInterviewTeams(tx,{acceptedBooking:true}),hold.interviewer_id,hold.starts_at.toISOString(),hold.campus);
       if(!team || !checked || checked.revision!==team.revision || !bookableInterviewParticipants(checked) ||
           checked.participants.length!==team.participants.length ||
           checked.participants.some(p=>!team.participants.some(old=>old.id===p.id&&old.role===p.role))) {

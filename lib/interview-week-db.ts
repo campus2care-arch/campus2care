@@ -1,9 +1,8 @@
-import type { TransactionSql } from "postgres";
 import { BookingWarning, publishOwnSchedule, type SchedulePublication } from "./interview-self-schedule";
 import { interviewStaffDatabase, productionStaffEnabled } from "./interview-staff-db";
 import { getWeek as getLegacyWeek, validateTemplate } from "./interview-store";
-import { buildInterviewSlots, type WeeklyConfirmation, type WeeklyWindows, validateWeeklyConfirmation } from "./interview-availability";
-import { confirmationToStore, standingWeekStarts, weekdaysHaveHours, windowsByWeekday } from "./interview-standing-hours";
+import { buildInterviewSlots, type WeeklyConfirmation, validateWeeklyConfirmation } from "./interview-availability";
+import { confirmationToStore, weekdaysHaveHours, windowsByWeekday } from "./interview-standing-hours";
 
 type StoredWeek = {
   approval_source: "ea" | "founder";
@@ -89,32 +88,6 @@ export async function getAuthoritativeInterviewWeek(
     };
   }
   return { value: null, revision: null, source: "missing" };
-}
-
-async function carryStandingHours(
-  tx: TransactionSql, interviewerId: string, email: string, windows: WeeklyWindows[], weeks: string[], confirmedAt: string,
-): Promise<void> {
-  // An empty template must never replace future weeks or delete their slots.
-  if (!weekdaysHaveHours(windows)) return;
-  for (const week of weeks) {
-    const changed = await tx<{ week_start: string }[]>`
-      INSERT INTO interview.interviewer_week
-        (interviewer_id, week_start, status, confirmed_at, effective_windows, date_overrides)
-      VALUES (${interviewerId}, ${week}::date, 'confirmed', ${confirmedAt},
-        ${tx.json(windows)}::jsonb, '[]'::jsonb)
-      ON CONFLICT (interviewer_id, week_start) DO UPDATE SET
-        status = 'confirmed', confirmed_at = EXCLUDED.confirmed_at,
-        effective_windows = EXCLUDED.effective_windows, date_overrides = '[]'::jsonb,
-        revision = interview.interviewer_week.revision + 1, updated_at = now()
-      WHERE interview.interviewer_week.approval_source <> 'founder'
-        AND interview.interviewer_week.status <> 'unavailable'
-      RETURNING to_char(week_start, 'YYYY-MM-DD') AS week_start`;
-    if (!changed[0]) continue;
-    await publishOwnSchedule(tx, interviewerId, {
-      eaId: email, weekStart: week, status: "confirmed", confirmedAt,
-      recurringWindows: windows, overrides: [],
-    });
-  }
 }
 
 export async function saveAuthoritativeInterviewWeek(
@@ -247,6 +220,8 @@ export async function saveAuthoritativeInterviewWeek(
       throw new BookingWarning(conflicts.map(booking => new Date(booking.starts_at).toISOString()));
     }
     const publication = await publishOwnSchedule(tx, interviewer.id, storedRecord);
+    // Remember these hours as the starting point for later weeks. Only this week is
+    // confirmed; every later week needs its own confirmation.
     if (storedRecord.status === "confirmed") {
       await tx`INSERT INTO interview.interviewer_template (interviewer_id, recurring_windows)
         VALUES (${interviewer.id}, ${tx.json(storedRecord.recurringWindows)}::jsonb)
@@ -254,8 +229,6 @@ export async function saveAuthoritativeInterviewWeek(
           recurring_windows = EXCLUDED.recurring_windows,
           revision = interview.interviewer_template.revision + 1, updated_at = now()
         RETURNING revision::text AS revision`;
-      await carryStandingHours(tx, interviewer.id, normalized, storedRecord.recurringWindows,
-        standingWeekStarts(weekStart).slice(1), storedRecord.confirmedAt ?? new Date().toISOString());
     }
     return { revision: "db:" + nextRevision, conflictedBookings: conflicts.length, ...(publication ? {publication} : {}) };
   });
@@ -294,7 +267,7 @@ export async function getDbInterviewTemplate(email: string): Promise<{ value: { 
 }
 
 export async function saveDbInterviewTemplate(email: string, windows: WeeklyConfirmation["recurringWindows"],
-  expectedRevision: string | null, fromWeek?: string | null): Promise<string> {
+  expectedRevision: string | null): Promise<string> {
   const normalized = normalizeEmail(email);
   validateTemplate({ eaId: normalized, recurringWindows: windows, updatedAt: new Date().toISOString() });
   if (!weekdaysHaveHours(windowsByWeekday(windows))) throw new Error("empty_availability_windows");
@@ -311,10 +284,6 @@ export async function saveDbInterviewTemplate(email: string, windows: WeeklyConf
           SET recurring_windows = ${tx.json(windows)}::jsonb, revision = revision + 1, updated_at = now()
           WHERE interviewer_id = ${people[0].id} AND revision = ${expected}::bigint RETURNING revision::text AS revision`;
     if (!saved[0]) throw new InterviewWeekConflict();
-    if (fromWeek && /^\d{4}-\d{2}-\d{2}$/.test(fromWeek)) {
-      await carryStandingHours(tx, people[0].id, normalized, windowsByWeekday(windows),
-        standingWeekStarts(fromWeek).slice(1), new Date().toISOString());
-    }
     return "db:" + saved[0].revision;
   });
 }

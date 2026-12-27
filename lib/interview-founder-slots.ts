@@ -1,8 +1,8 @@
 import type { Sql } from "postgres";
 import { isFounderEmail } from "./interview-founder";
 import { interviewStaffDatabase } from "./interview-staff-db";
-import { buildInterviewSlots, mondayForDate, type WeeklyConfirmation, type WeeklyWindows } from "./interview-availability";
-import { resolveStandingWindows } from "./interview-standing-hours";
+import { buildInterviewSlots, mondayForDate, type WeeklyConfirmation } from "./interview-availability";
+import { confirmedWindows, isWeekConfirmed } from "./interview-weekly-confirmation";
 import { easternLocalToInstant, instantToEasternLocal } from "./interview-timezone";
 
 export type Campus = "BU" | "BC";
@@ -36,6 +36,7 @@ export async function readSlotTimetable(campus: Campus | "ALL", weekStart: strin
   const to = easternLocalToInstant(next.toISOString().slice(0, 10), 0).toISOString();
   const rows = await db<{ id: string; campus: Campus; campuses: Campus[] | null; reservation_campus: Campus | null;
     starts_at: Date; lead: string; lead_active: boolean;
+    lead_week_status: string | null; lead_confirmed_at: Date | null; lead_approval_source: string | null;
     shadowers: string[] | null; booked: boolean; claimed: boolean;
     reservation_id: string | null; applicant_page_id: string | null;
     applicant_email: string | null; reservation_status: string | null;
@@ -44,6 +45,7 @@ export async function readSlotTimetable(campus: Campus | "ALL", weekStart: strin
     SELECT s.id, s.campus, l.allowed_campuses AS campuses, b.campus AS reservation_campus,
       s.starts_at, l.display_name AS lead, (l.active AND l.weekly_capacity_limit > 0
         AND s.campus = ANY(l.allowed_campuses) AND l.removed_at IS NULL) AS lead_active,
+      lw.status AS lead_week_status, lw.confirmed_at AS lead_confirmed_at, lw.approval_source AS lead_approval_source,
       (SELECT array_agg(i.display_name ORDER BY i.display_name) FROM interview.schedule_participant p
         JOIN interview.interviewer i ON i.id = p.participant_id WHERE p.slot_id = s.id AND p.role = 'shadow') AS shadowers,
       (b.id IS NOT NULL) AS booked, b.id AS reservation_id, b.notion_page_id AS applicant_page_id,
@@ -54,6 +56,7 @@ export async function readSlotTimetable(campus: Campus | "ALL", weekStart: strin
         WHERE p.slot_id = s.id AND tstzrange(c.starts_at, c.blocks_until, '[)') &&
           tstzrange(s.starts_at, s.starts_at + interval '20 minutes', '[)')) AS claimed
     FROM interview.schedule_slot s JOIN interview.interviewer l ON l.id = s.lead_id
+    LEFT JOIN interview.interviewer_week lw ON lw.interviewer_id = s.lead_id AND lw.week_start = ${weekStart}::date
     LEFT JOIN LATERAL (
       SELECT r.id, r.campus, r.notion_page_id, r.invitation_id, r.status
       FROM interview.reservation r
@@ -90,6 +93,8 @@ export async function readSlotTimetable(campus: Campus | "ALL", weekStart: strin
     else if (r.claimed) { status = "blocked"; reason = "team member already booked at this time"; }
     else if (!r.lead_active) { status = "blocked"; reason = "lead is not active"; }
     else if (r.starts_at.getTime() <= now + 30 * 60000) { status = "blocked"; reason = "in the past"; }
+    else if (!isWeekConfirmed(weekStart, { status: r.lead_week_status, confirmedAt: r.lead_confirmed_at,
+      approvalSource: r.lead_approval_source })) { status = "blocked"; reason = "lead has not confirmed this week"; }
     const campuses = (r.campuses ?? []).filter((c): c is Campus => c === "BU" || c === "BC");
     return { id: r.id, campus: r.campus, campuses: campuses.length ? campuses : [r.campus],
       reservationCampus: r.reservation_campus, startsAt: r.starts_at.toISOString(), date: local.date, minute: local.minute,
@@ -105,18 +110,18 @@ export async function readSlotTimetable(campus: Campus | "ALL", weekStart: strin
 type WeekRow = { id: string; email: string; team_role: "lead" | "shadow"; lead_interviewer_id: string | null;
   allowed_campuses: Campus[]; status: WeeklyConfirmation["status"] | null; confirmed_at: Date | null;
   effective_windows: WeeklyConfirmation["recurringWindows"] | null; date_overrides: WeeklyConfirmation["overrides"] | null;
-  template_windows: WeeklyWindows[] | null };
+  approval_source?: string | null };
 
 function offeredStarts(row: WeekRow, weekStart: string): Set<string> {
-  const resolved = resolveStandingWindows(weekStart, row.status ? {
+  const windows = confirmedWindows(weekStart, {
     status: row.status, recurringWindows: row.effective_windows, overrides: row.date_overrides,
-    confirmedAt: row.confirmed_at?.toISOString() ?? null,
-  } : null, row.template_windows ? { recurringWindows: row.template_windows } : null);
-  if (resolved.source !== "week" && resolved.source !== "template") return new Set();
+    confirmedAt: row.confirmed_at?.toISOString() ?? null, approvalSource: row.approval_source,
+  });
+  if (!windows || !row.confirmed_at) return new Set();
   try {
     return new Set(buildInterviewSlots({ eaId: row.email, weekStart, status: "confirmed",
-      confirmedAt: row.confirmed_at?.toISOString() ?? "2026-01-01T00:00:00.000Z",
-      recurringWindows: resolved.windows, overrides: [] }).map((s) => easternLocalToInstant(s.date, s.startMinute).toISOString()));
+      confirmedAt: row.confirmed_at.toISOString(),
+      recurringWindows: windows, overrides: [] }).map((s) => easternLocalToInstant(s.date, s.startMinute).toISOString()));
   } catch { return new Set(); }
 }
 
@@ -134,10 +139,9 @@ export async function generateSlotsFromAvailability(campus: Campus, weekStart: s
   return db.begin(async (tx) => {
     const people = await tx<WeekRow[]>`
       SELECT i.id, lower(i.workspace_email) AS email, i.team_role, i.lead_interviewer_id, i.allowed_campuses,
-        w.status, w.confirmed_at, w.effective_windows, w.date_overrides, t.recurring_windows AS template_windows
+        w.status, w.confirmed_at, w.effective_windows, w.date_overrides, w.approval_source
       FROM interview.interviewer i
       LEFT JOIN interview.interviewer_week w ON w.interviewer_id = i.id AND w.week_start = ${weekStart}::date
-      LEFT JOIN interview.interviewer_template t ON t.interviewer_id = i.id
       WHERE i.staff_access AND i.removed_at IS NULL AND ${campus} = ANY(i.allowed_campuses)
       ORDER BY i.id FOR UPDATE OF i`;
     const leads = people.filter((p) => p.team_role === "lead");

@@ -5,6 +5,7 @@ import {productionGoogleAccessToken} from "./interview-production-providers";
 import {renderInterviewMessage,type InterviewMessage,type InterviewMessageKind} from "./interview-email";
 import {dueInterviewDispatches} from "./interview-dispatch-policy";
 import {authorizedRole} from "./interview-auth";
+import {confirmationCutoffAt,owesWeekAnswer} from "./interview-weekly-confirmation";
 
 const staffKinds=new Set<InterviewMessageKind>(["ea_request","ea_reminder","leadership_escalation"]);
 function staffApproved(){
@@ -61,23 +62,25 @@ export async function queueDueProductionStaffEmails(db:Sql,now=new Date()):Promi
         VALUES(${run.runKey},${run.kind},${now.toISOString()},'running')
         ON CONFLICT(run_key) DO NOTHING RETURNING id`;
       if(!inserted.length)return 0;
-      const staff=await tx<{id:string;workspace_email:string;status:string|null;has_template:boolean}[]>`
-        SELECT i.id,i.workspace_email,w.status,(t.interviewer_id IS NOT NULL) AS has_template
+      const staff=await tx<{id:string;workspace_email:string;status:string|null;
+        confirmed_at:Date|null;approval_source:string|null}[]>`
+        SELECT i.id,i.workspace_email,w.status,w.confirmed_at,w.approval_source
         FROM interview.interviewer i
         LEFT JOIN interview.interviewer_week w ON w.interviewer_id=i.id
           AND w.week_start=${run.weekStart}::date
-        LEFT JOIN interview.interviewer_template t ON t.interviewer_id=i.id
-        WHERE i.role IN ('ea','admin') AND i.active AND i.staff_access AND i.removed_at IS NULL
+        -- Shadowers keep active=false and need to confirm the week too.
+        WHERE i.role IN ('ea','admin') AND (i.active OR i.team_role='shadow') AND i.staff_access AND i.removed_at IS NULL
           AND i.workspace_email LIKE '%@campus2care.org'
         ORDER BY i.id LIMIT 150 FOR UPDATE OF i`;
       const approvedStaff=staff.filter(p=>authorizedRole(p.workspace_email)!==null);
-      // A saved template already covers the week. Do not treat that as a blank week.
-      const missing=approvedStaff.filter(p=>p.has_template!==true && !["confirmed","unavailable"].includes(p.status??""));
+      // A saved template is only a starting point. It never answers for the week.
+      const missing=approvedStaff.filter(p=>owesWeekAnswer(run.weekStart,
+        {status:p.status,confirmedAt:p.confirmed_at,approvalSource:p.approval_source}));
       // Leadership is an authorized identity, not necessarily an interviewer row.
       // The dispatch_run UUID owns the escalation message, avoiding fake EA rows.
       const recipients=run.kind==="leadership_escalation"
-        ?[{id:inserted[0].id,workspace_email:"president@campus2care.org",status:null}]
-        :run.kind==="ea_reminder"?missing:approvedStaff;
+        ?[{id:inserted[0].id,workspace_email:"president@campus2care.org"}]
+        :missing;
       let queued=0;
       for(const person of recipients){
         const key="dispatch:"+run.runKey+":"+person.id;
@@ -85,6 +88,7 @@ export async function queueDueProductionStaffEmails(db:Sql,now=new Date()):Promi
           link:(process.env.INTERVIEW_BASE_URL??"https://www.campus2care.org")+
             (run.kind==="leadership_escalation"?"/interview/admin":"/interview/staff/availability"),
           missingCount:run.kind==="leadership_escalation"?missing.length:undefined,
+          weekStart:run.weekStart,
         };
         const message=await tx<{id:string}[]>`
           INSERT INTO interview.message(operation_key,recipient_ref,kind,object_id,payload)
@@ -106,13 +110,14 @@ export async function queueDueProductionStaffEmails(db:Sql,now=new Date()):Promi
 
 /** A Gmail send attempt is first made non-retryable. Uncertain outcomes require
  * manual reconciliation to avoid duplicate employee notifications. */
-export async function processProductionStaffOutbox(db:Sql,limit=4,deliver=sendProductionStaffMessage){
+export async function processProductionStaffOutbox(db:Sql,limit=4,deliver=sendProductionStaffMessage,now=new Date()){
   staffApproved();
   if(!Number.isInteger(limit)||limit<1||limit>5)throw Error("invalid_staff_worker_limit");
   let claimed=0,done=0,reconciliation=0;
   for(let i=0;i<limit;i++){
     const selected=await db<{id:string;operation_key:string;message_id:string;
-      kind:InterviewMessageKind;recipient_ref:string;payload:{link?:string;missingCount?:number};
+      kind:InterviewMessageKind;recipient_ref:string;object_id:string;
+      payload:{link?:string;missingCount?:number;weekStart?:string};
       }[]>`WITH candidate AS (
       SELECT j.id FROM interview.integration_outbox j
       JOIN interview.message m ON m.id=j.object_id
@@ -122,7 +127,7 @@ export async function processProductionStaffOutbox(db:Sql,limit=4,deliver=sendPr
         AND j.operation_key LIKE 'dispatch:%'
         AND m.state='queued' AND m.operation_key=j.operation_key
         AND (
-          (m.kind IN ('ea_request','ea_reminder') AND i.role IN ('ea','admin') AND i.active
+          (m.kind IN ('ea_request','ea_reminder') AND i.role IN ('ea','admin') AND (i.active OR i.team_role='shadow')
             AND i.staff_access AND i.removed_at IS NULL
             AND i.workspace_email LIKE '%@campus2care.org'
             AND m.recipient_ref=i.workspace_email)
@@ -138,7 +143,7 @@ export async function processProductionStaffOutbox(db:Sql,limit=4,deliver=sendPr
       lease_until=now()+interval '120 seconds',updated_at=now()
     FROM candidate,interview.message m
     WHERE j.id=candidate.id AND m.id=j.object_id
-    RETURNING j.id,j.operation_key,m.id AS message_id,m.kind,m.recipient_ref,m.payload`;
+    RETURNING j.id,j.operation_key,m.id AS message_id,m.kind,m.recipient_ref,m.object_id,m.payload`;
     const job=selected[0];if(!job)break;
     claimed++;
     if(!authorizedRole(job.recipient_ref)){
@@ -146,6 +151,21 @@ export async function processProductionStaffOutbox(db:Sql,limit=4,deliver=sendPr
       await db`UPDATE interview.integration_outbox SET state='done',lease_until=NULL,
         last_error_code='staff_access_revoked' WHERE id=${job.id}`;
       done++;continue;
+    }
+    // Mail goes out in small batches. Drop a request that was answered while it
+    // waited, or whose deadline has already passed.
+    const week=job.kind==="leadership_escalation"?undefined:job.payload?.weekStart;
+    if(week){
+      const answer=(await db<{status:string;confirmed_at:Date|null;approval_source:string|null}[]>`
+        SELECT status,confirmed_at,approval_source FROM interview.interviewer_week
+        WHERE interviewer_id=${job.object_id} AND week_start=${week}::date LIMIT 1`)[0];
+      const closed=now.getTime()>=confirmationCutoffAt(week).getTime();
+      if(closed||!owesWeekAnswer(week,{status:answer?.status,confirmedAt:answer?.confirmed_at,approvalSource:answer?.approval_source})){
+        await db`UPDATE interview.message SET state='suppressed' WHERE id=${job.message_id} AND state='queued'`;
+        await db`UPDATE interview.integration_outbox SET state='done',lease_until=NULL,
+          last_error_code=${closed?"staff_confirmation_closed":"staff_already_answered"} WHERE id=${job.id}`;
+        done++;continue;
+      }
     }
     const message=await db<{id:string}[]>`UPDATE interview.message SET state='reconcile_required'
       WHERE id=${job.message_id} AND state='queued' RETURNING id`;
@@ -158,7 +178,7 @@ export async function processProductionStaffOutbox(db:Sql,limit=4,deliver=sendPr
     try{
       const gmailId=await deliver({
         operationKey:job.operation_key,recipient:job.recipient_ref,kind:job.kind,
-        link:job.payload?.link,missingCount:job.payload?.missingCount,
+        link:job.payload?.link,missingCount:job.payload?.missingCount,weekStart:job.payload?.weekStart,
       });
       await db.begin(async tx=>{
         await tx`UPDATE interview.message SET state='accepted',gmail_message_id=${gmailId},accepted_at=now()

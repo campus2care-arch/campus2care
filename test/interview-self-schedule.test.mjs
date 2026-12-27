@@ -242,7 +242,7 @@ test('publishing a lead attaches active=false shadowers whose confirmed hours co
   assert.deepEqual(shadows.map(query => query.values[1]), ['zaha']);
 });
 
-test('Andrew on BU and BC publishes a BU slot where Cayla and Hannah overlap and keeps other times on BC', async () => {
+test('a two-campus lead publishes on the campus of the confirmed shadower and leaves a template-only shadower out', async () => {
   const ANDREW = 'president@campus2care.org';
   const CAYLA = 'cayla.mckay@campus2care.org';
   const HANNAH = 'hannah.dooley@campus2care.org';
@@ -272,7 +272,7 @@ test('Andrew on BU and BC publishes a BU slot where Cayla and Hannah overlap and
   const inserts = db.writes.filter((query) => query.sql.includes('INSERT INTO interview.schedule_slot'));
   assert.deepEqual(inserts.map((query) => query.values[0]), ['BU', 'BC']);
   const shadows = db.writes.filter((query) => query.sql.includes('INSERT INTO interview.schedule_participant') && query.sql.includes("'shadow'"));
-  assert.deepEqual(shadows.map((query) => query.values[1]).sort(), ['cayla', 'hannah']);
+  assert.deepEqual(shadows.map((query) => query.values[1]), ['hannah']);
 });
 
 test('booking warning aborts before publication when the acknowledged appointments changed', async () => {

@@ -10,7 +10,7 @@ import logo from "../../public/images/C2C-logo.png";
 type Slot = { interviewerId: string; interviewerName: string; shadowNames: string[]; startsAt: string; endsAt: string; timeZone: string };
 type Booking = { id: string; status: string; startsAt: string; endsAt: string; meetUrl?: string|null };
 type Reschedule = {id:string;state:string;startsAt:string};
-type ResponseShape = { ok?: boolean; error?: string; slots?: Slot[]; booking?: Booking;reschedule?:Reschedule|null; optedOut?:boolean; canBook?:boolean; rebookable?: boolean };
+type ResponseShape = { ok?: boolean; error?: string; slots?: Slot[]; emptyReason?: string; booking?: Booking;reschedule?:Reschedule|null; optedOut?:boolean; canBook?:boolean; rebookable?: boolean };
 
 const eastern = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", weekday: "short", month: "short",
@@ -22,6 +22,7 @@ export default function InterviewBookingClient({mode="synthetic"}:{mode?:"synthe
   const [token, setToken] = useState("");
   const initialToken = useRef<string | null>(null);
   const [slots, setSlots] = useState<Slot[]>([]);
+  const [emptyReason, setEmptyReason] = useState("");
   const [loading, setLoading] = useState(true);
   const [booking, setBooking] = useState<Booking | null>(null);
   const [choosingReplacement,setChoosingReplacement]=useState(false);
@@ -81,7 +82,7 @@ export default function InterviewBookingClient({mode="synthetic"}:{mode?:"synthe
       });
       const data = await response.json() as ResponseShape;
       if (!response.ok || !data.ok) throw new Error(data.error ?? "slots_unavailable");
-      setSlots(data.slots ?? []);setError("");
+      setSlots(data.slots ?? []);setEmptyReason(data.emptyReason ?? "");setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "slots_unavailable");
     } finally {
@@ -140,7 +141,7 @@ export default function InterviewBookingClient({mode="synthetic"}:{mode?:"synthe
     try{
       const response=await fetch(api("slots"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({invitationToken:token,reservationId:booking?.id}),cache:"no-store"});
       const data=await response.json() as ResponseShape;if(!response.ok||!data.ok)throw new Error(data.error);
-      setSlots(data.slots??[]);setChoosingReplacement(true);
+      setSlots(data.slots??[]);setEmptyReason(data.emptyReason??"");setChoosingReplacement(true);
     }catch{setError("slots_unavailable");}finally{setBusy("");}
   };
   const book = async (slot: Slot) => {
@@ -302,7 +303,11 @@ export default function InterviewBookingClient({mode="synthetic"}:{mode?:"synthe
                 </button>)}
               </div>
             </> : <p className="text-sm text-stone-600">
-              No confirmed appointments are currently available for this invitation. All currently approved times may be reserved; check again using this link for newly published slots, or contact contact@campus2care.org for help.
+              {emptyReason === "awaiting_confirmation"
+                ? "No interview times are open yet. Our interviewers confirm their hours for the following week by Thursday at 5:00 PM Eastern Time. Please check this same link again after that, or contact contact@campus2care.org for help."
+                : emptyReason === "all_times_taken"
+                ? "All open interview times are booked right now. Times can open up when someone reschedules, and more are added each week. Please check this same link again, or contact contact@campus2care.org for help."
+                : "No interview times are available right now. Please check this same link again later, or contact contact@campus2care.org for help."}
             </p>}
           </div>}
           {token&&<div className="mt-6 border-t border-black/10 pt-4 text-sm">

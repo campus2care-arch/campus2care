@@ -14,6 +14,7 @@ import {
   getDbInterviewTemplate, saveDbInterviewTemplate,
 } from "../../../../../lib/interview-week-db";
 import { interviewStaffDatabase, productionStaffEnabled, rosterMember } from "../../../../../lib/interview-staff-db";
+import { isWeekConfirmed } from "../../../../../lib/interview-weekly-confirmation";
 import { needsCurrentWeekAcknowledgement } from "../../../../../lib/interview-week-choice";
 
 export const runtime = "nodejs";
@@ -78,10 +79,14 @@ export async function GET(req: NextRequest) {
     const weekUpdatedAt = "updatedAt" in confirmation ? confirmation.updatedAt ?? null : null;
     const savedAt = resolved.source === "none" ? null
       : resolved.source === "template" ? templateUpdatedAt : (weekUpdatedAt ?? templateUpdatedAt);
+    const approvalSource = "approvalSource" in confirmation && confirmation.approvalSource === "founder" ? "founder" : "ea";
     return NextResponse.json({
       ok: true, email: subject.email, role: subject.staff.role, onBehalf: subject.onBehalf,
       week, template: template.value, templateRevision: template.revision, templateUpdatedAt,
-      approvalSource: "approvalSource" in confirmation ? confirmation.approvalSource : "ea",
+      approvalSource,
+      weekConfirmed: isWeekConfirmed(week, {
+        status: confirmation.value?.status, confirmedAt: confirmation.value?.confirmedAt, approvalSource,
+      }),
       confirmation: confirmation.value, confirmationRevision: confirmation.revision,
       standingWindows: resolved.windows, standingSource: resolved.source, savedAt,
       ...(usingSql ? { confirmationSource: "source" in confirmation ? confirmation.source : "postgres" } : {}),
@@ -117,9 +122,8 @@ export async function POST(req: NextRequest) {
       if (blankStandingSave({ mode: "template", recurringWindows: body.recurringWindows })) {
         return unavailable("empty_availability_windows", 400);
       }
-      const fromWeek = body.weekStart && permittedWeek(body.weekStart) ? body.weekStart : null;
       const revision = productionStaffEnabled()
-        ? await saveDbInterviewTemplate(subject.email, body.recurringWindows, body.revision, fromWeek)
+        ? await saveDbInterviewTemplate(subject.email, body.recurringWindows, body.revision)
         : await saveTemplate(subject.email, body.recurringWindows, body.revision);
       return NextResponse.json({
         ok: true, revision, standingWindows: body.recurringWindows, standingSource: "template",

@@ -7,6 +7,7 @@ import {
   getAuthoritativeInterviewWeek, isPostgresInterviewWeeksEnabled,
   readInterviewRosterReadiness,
 } from "../../../../../lib/interview-week-db";
+import { isWeekConfirmed } from "../../../../../lib/interview-weekly-confirmation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,7 +36,11 @@ export async function GET(req: NextRequest) {
         usingSql ? getAuthoritativeInterviewWeek(email, week) :
           getWeek(email, week),
       ));
-    const records = snapshots.map((snapshot) => snapshot.value);
+    // Hours copied from an earlier week are not this week's confirmation.
+    const records = snapshots.map((snapshot) => snapshot.value?.status === "confirmed" && !isWeekConfirmed(week, {
+      status: snapshot.value.status, confirmedAt: snapshot.value.confirmedAt,
+      approvalSource: "approvalSource" in snapshot && snapshot.approvalSource === "founder" ? "founder" : "ea",
+    }) ? { ...snapshot.value, status: "pending" as const, confirmedAt: null } : snapshot.value);
     const availability = availabilityReadiness(
       records.filter((r): r is WeeklyConfirmation => r !== null),
       eaEmails,
