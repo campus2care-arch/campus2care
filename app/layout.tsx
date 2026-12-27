@@ -8,9 +8,12 @@ export const metadata: Metadata = {
     "Campus2Care helps students prepare for and navigate hospital volunteer pathways through mentorship, workshops, and cohort support.",
   applicationName: "Campus2Care",
   icons: {
-    icon: "/images/C2C-logo.png",
-    apple: "/images/C2C-logo.png",
+    icon: "/images/C2C-icon.png",
+    apple: "/images/C2C-icon.png",
   },
+  // The picture comes from opengraph-image.tsx.
+  openGraph: { type: "website", siteName: "Campus2Care", locale: "en_US" },
+  twitter: { card: "summary_large_image" },
 };
 
 export default function RootLayout({

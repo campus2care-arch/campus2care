@@ -134,7 +134,7 @@ export default function HeroCarousel() {
 
       <div className="absolute inset-x-4 bottom-4 flex items-end justify-between gap-4 rounded-[1.25rem] border border-white/15 bg-black/58 px-5 py-4 text-white shadow-[0_18px_50px_rgba(0,0,0,0.22)] backdrop-blur-md sm:inset-x-5 sm:bottom-5 sm:px-6 sm:py-5">
         <div className="min-w-0">
-          <p className="text-xs font-bold uppercase tracking-[0.16em] text-white/70">
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-white/90">
             {slides[activeSlide].label}
           </p>
           <p className="mt-1.5 max-w-xl text-base font-semibold leading-6 sm:text-xl sm:leading-7">
